@@ -11,7 +11,9 @@ dependencies = [
 test = ["pytest>=8"]
 # the AI structure analyser (All-In-One: MIT code and MIT weights), run in the
 # background by structure_ai.py; NEON's own analysis works without it
-ai = ["allin1>=1.1", "torch>=2.1", "torchaudio>=2.1"]
+# (allin1 needs madmom's signal code, not its model files, and madmom's PyPI
+# release doesn't build on current Python, hence the git source)
+ai = ["allin1>=1.1", "torch>=2.1", "torchaudio>=2.1", "madmom @ git+https://github.com/CPJKU/madmom", "soundfile"]
 
 [project.scripts]
 neonmix = "neonmix.gui.server:main"

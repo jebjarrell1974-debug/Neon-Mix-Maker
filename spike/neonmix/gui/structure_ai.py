@@ -39,16 +39,22 @@ from .stems import StemWorker, _low_priority, _separator_env, stem_id
 CACHE = Path(os.environ.get("NEON_STRUCTURE_DIR", Path.home() / ".cache" / "neonmixmaker" / "structure"))
 
 
-def _allin1() -> str | None:
-    here = Path(sys.executable).parent / "allin1"
-    return str(here) if here.is_file() else shutil.which("allin1")
+def _allin1_installed() -> bool:
+    import importlib.util
+
+    try:
+        return importlib.util.find_spec("allin1") is not None
+    except (ImportError, ValueError):
+        return False
 
 
 def default_cmd() -> str | None:
-    exe = _allin1()
-    if not exe:
+    # allin1 through NEON's runner (allin1_runner.py): it works without NATTEN
+    # and reuses stems NEON already separated
+    if not _allin1_installed():
         return None
-    return f"{shlex.quote(exe)} -o {{out}} --demix-dir {{out}}/demix --spec-dir {{out}}/spec {{track}}"
+    return (f"{shlex.quote(sys.executable)} -m neonmix.gui.allin1_runner "
+            f"-o {{out}} --demix-dir {{out}}/demix --spec-dir {{out}}/spec {{track}}")
 
 
 def available() -> tuple[bool, str]:
