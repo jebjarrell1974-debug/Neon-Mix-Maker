@@ -1024,7 +1024,8 @@ function buildMixer(root) {
 // deck's LOAD and the AI's "load the selected track" use), double-tap to load
 // onto a stopped deck, or tap A / B on the row. Mouse users can drag a row onto
 // a deck.
-const LIB = { selected: null, rows: [], dir: null, recursive: false, sort: null, played: new Map(), history: [] };
+const LIB = { selected: null, rows: [], dir: null, recursive: false, sort: null, played: new Map(), history: [],
+  filter: { key: false, bpm: false, energy: "", todo: false }, marks: { saved: [], last: {} } };
 
 function metaFromPath(path) {
   const stem = path.split("/").pop().replace(/\.[^.]+$/, "");
@@ -1055,9 +1056,21 @@ function buildWebLibrary() {
       <input id="lib-q" type="search" placeholder="search this folder and below" autocomplete="off">
       <span class="crumbs" id="crumbs"></span>
       <button class="hud sm" id="lib-add" hidden title="Keep this directory in your LIBRARIES list">+ ADD AS LIBRARY</button>
-      <button class="hud sm" id="lib-analyse" title="Work out BPM and key for every track in this list that doesn't have them yet">ANALYSE</button>
+      <button class="hud sm" id="lib-mark" title="Bookmark this place in the library (and the track you're on) to come back to">★</button>
+      <button class="hud sm" id="lib-analyse" title="Analyse every track in this list that hasn't been yet: BPM, key, song structure, loudness, energy and a waveform preview">ANALYSE</button>
+      <button class="hud sm flag" id="lib-auto" title="Analyse your libraries in the background while no deck is playing">AUTO</button>
       <button class="hud sm" id="lib-stems" title="Separate vocals, drums, bass and melody for every track in this list (runs in the background)">STEMS</button>
       <button class="hud sm" id="lib-big" title="Make the browser bigger">⤢</button>
+    </div>
+    <div class="lib-filters" id="lib-filters">
+      <span class="kicker">SHOW</span>
+      <button data-f="key" title="Only keys that mix with the playing deck">KEY ✓</button>
+      <button data-f="bpm" title="Only tempos within 4% of the playing deck (or half/double)">BPM ✓</button>
+      <button data-f="energy" data-v="1-3" title="Energy 1 to 3">LOW</button>
+      <button data-f="energy" data-v="4-6" title="Energy 4 to 6">MID</button>
+      <button data-f="energy" data-v="7-10" title="Energy 7 to 10">HIGH</button>
+      <button data-f="todo" title="Tracks not analysed yet">NOT ANALYSED</button>
+      <span class="lib-status" id="lib-status"></span>
     </div>
     <div class="lib-body">
       <nav class="tree" id="tree"></nav>
@@ -1095,6 +1108,13 @@ function buildWebLibrary() {
     let h = `<div class="tsec">LIBRARIES</div>`;
     if (!libs.length) h += `<div class="hint">None yet. Browse below and tap + ADD AS LIBRARY.</div>`;
     for (const l of libs) h += node(l, l.replace(/^\/home\/[^/]+/, "~"), 0, { lib: true });
+    if (LIB.marks.saved.length) {
+      h += `<div class="tsec">BOOKMARKS</div>`;
+      LIB.marks.saved.forEach((m, i) => {
+        h += `<div class="node mark" data-mark="${i}" style="--d:0" title="${escapeHtml(m.dir)}${m.q ? ` · “${escapeHtml(m.q)}”` : ""}"><span class="car">★</span><span class="nm">${escapeHtml(m.name)}</span>` +
+          `<button class="x" data-unmark="${escapeHtml(m.name)}" title="Remove this bookmark">×</button></div>`;
+      });
+    }
     h += `<div class="tsec">SESSION</div>` + node("::history", `History (${LIB.history.length})`, 0, { history: true });
     h += `<div class="tsec">BROWSE</div>`;
     for (const r of roots) h += node(r.path, r.name, 0);
@@ -1102,6 +1122,10 @@ function buildWebLibrary() {
   }
 
   tree.addEventListener("click", async (e) => {
+    const um = e.target.closest("[data-unmark]");
+    if (um) { e.stopPropagation(); const j = await post("/api/bookmarks", { remove: um.dataset.unmark }); if (j.saved) { LIB.marks = j; drawTree(); } return; }
+    const mk = e.target.closest("[data-mark]");
+    if (mk) { const m = LIB.marks.saved[Number(mk.dataset.mark)]; if (m) { q.value = m.q || ""; await openDir(m.dir, m.recursive, m.path); } return; }
     const rm = e.target.closest("[data-remove]");
     if (rm) {
       e.stopPropagation();
@@ -1121,8 +1145,8 @@ function buildWebLibrary() {
     openDir(path, false);
   });
 
-  async function openDir(path, recursive) {
-    LIB.dir = path; LIB.recursive = recursive;
+  async function openDir(path, recursive, goTo) {
+    LIB.dir = path; LIB.recursive = recursive; LIB.goTo = goTo || LIB.marks.last[path] || null;
     addBtn.hidden = recursive || libs.includes(path) || path === "/";
     drawTree();
     crumbs.innerHTML = path.split("/").filter(Boolean).map((p, i, a) =>
@@ -1145,6 +1169,12 @@ function buildWebLibrary() {
     if (my !== seq) return;
     LIB.rows = j.rows;
     drawRows(j.truncated ? "Showing the first 5000 tracks. Search to narrow it down." : "");
+    // back to where you were in this directory (or the bookmarked track)
+    if (LIB.goTo) {
+      const shown = rowsEl.shown || [], i = shown.findIndex((r) => r.path === LIB.goTo);
+      LIB.goTo = null;
+      if (i >= 0) { select(shown[i]); const el = $(`.lib-row[data-i="${i}"]`, rowsEl); if (el) { el.classList.add("sel"); el.scrollIntoView({ block: "center" }); } }
+    }
   }
 
   function showHistory() {
@@ -1166,15 +1196,41 @@ function buildWebLibrary() {
     drawRows("");
   }
 
-  const COLS = [["title", "TITLE"], ["artist", "ARTIST"], ["bpm", "BPM", "n"], ["key", "KEY"], ["length_s", "TIME", "n"]];
+  const COLS = [["title", "TITLE"], ["artist", "ARTIST"], ["wave", "WAVE", "w"], ["bpm", "BPM", "n"], ["key", "KEY"], ["energy", "NRG", "n"], ["lufs", "LUFS", "n"], ["length_s", "TIME", "n"]];
+  const NUMERIC = new Set(["bpm", "energy", "lufs", "length_s", "sections"]);
+  function passes(t, ref) {
+    const f = LIB.filter;
+    if (f.todo && t.analysed) return false;
+    if (f.key && ref.key && !(t.key && window.neonKeyCompatible(ref.key, t.key))) return false;
+    if (f.bpm && ref.bpm && !(t.bpm && [0.5, 1, 2].some((m) => Math.abs(t.bpm * m - ref.bpm) / ref.bpm < 0.04))) return false;
+    if (f.energy) { const [lo, hi] = f.energy.split("-").map(Number); if (!(t.energy >= lo && t.energy <= hi)) return false; }
+    return true;
+  }
+  // the 64-digit waveform preview (analysis.js waveDigits) as a tiny inline SVG
+  function waveSvg(w) {
+    if (!w) return "";
+    let d = "";
+    for (let i = 0; i < w.length; i++) { const h = 1 + Number(w[i]) * 1.1; d += `M${i} ${(12 - h) / 2}v${h}`; }
+    return `<svg viewBox="0 0 ${w.length} 12" preserveAspectRatio="none" aria-hidden="true"><path d="${d}"/></svg>`;
+  }
   function drawRows(note) {
-    const rows = LIB.rows.slice();
+    const ref = playingRef();
+    const filtering = LIB.filter.key || LIB.filter.bpm || LIB.filter.energy || LIB.filter.todo;
+    const rows = LIB.rows.filter((t) => passes(t, ref));
     if (LIB.sort) {
       const [k, dir] = LIB.sort;
-      rows.sort((a, b) => (typeof a[k] === "number" ? a[k] - b[k] : String(a[k]).localeCompare(String(b[k]))) * dir);
+      const blank = (v) => v == null || v === "" || (NUMERIC.has(k) && !v);
+      const key = k === "wave" ? "energy" : k;
+      rows.sort((a, b) => {
+        const x = a[key], y = b[key];
+        if (blank(x) || blank(y)) return blank(x) - blank(y); // not analysed yet: last either way
+        return (NUMERIC.has(key) ? x - y : String(x).localeCompare(String(y))) * dir;
+      });
     }
-    if (!rows.length) { rowsEl.innerHTML = `<div class="empty">${LIB.dir ? "No audio files here. Open a subdirectory on the left, or search to look in every folder below this one." : "Nothing played yet."}</div>`; return; }
-    const ref = playingRef();
+    if (!rows.length) {
+      rowsEl.innerHTML = `<div class="empty">${LIB.rows.length && filtering ? "Nothing here matches the SHOW filters." : LIB.dir ? "No audio files here. Open a subdirectory on the left, or search to look in every folder below this one." : "Nothing played yet."}</div>`;
+      rowsEl.shown = []; return;
+    }
     let h = `<div class="lib-row hdr web">` + COLS.map(([k, label, cls]) =>
       `<span class="${cls || ""}" data-sort="${k}">${label}${LIB.sort?.[0] === k ? (LIB.sort[1] > 0 ? " ▴" : " ▾") : ""}</span>`).join("") + `<span>LOAD</span></div>`;
     rows.forEach((t, i) => {
@@ -1183,7 +1239,9 @@ function buildWebLibrary() {
       const played = LIB.played.has(t.path);
       h += `<div class="lib-row web${LIB.selected?.path === t.path ? " sel" : ""}${played ? " played" : ""}" data-i="${i}">` +
         `<span class="t">${played ? "<i>✓</i> " : ""}${t.stems ? '<b class="stm" title="stems ready">◆</b> ' : ""}${escapeHtml(t.title)}</span><span>${escapeHtml(t.artist)}</span>` +
-        `<span class="n${bpmOk ? " ok" : ""}">${t.bpm ? Number(t.bpm).toFixed(1) : ""}</span><span class="k${keyOk ? " ok" : ""}">${escapeHtml(t.key)}</span>` +
+        `<span class="w" title="${t.sections ? `${t.sections} sections` : "not analysed yet"}${t.key_changes ? ` · ${t.key_changes} key change${t.key_changes > 1 ? "s" : ""}` : ""}">${waveSvg(t.wave)}</span>` +
+        `<span class="n${bpmOk ? " ok" : ""}">${t.bpm ? Number(t.bpm).toFixed(1) : ""}</span><span class="k${keyOk ? " ok" : ""}">${escapeHtml(t.key)}${t.key_changes ? "<sup>±</sup>" : ""}</span>` +
+        `<span class="n e" style="--e:${(t.energy || 0) / 10}">${t.energy || ""}</span><span class="n">${t.lufs != null ? Number(t.lufs).toFixed(1) : ""}</span>` +
         `<span class="n">${t.length_s ? fmtTime(t.length_s).slice(0, -2) : ""}</span>` +
         `<span class="ld"><button data-load="1">A</button><button data-load="2">B</button><button data-q="1" title="Add to the auto mix queue">+Q</button></span></div>`;
     });
@@ -1200,8 +1258,15 @@ function buildWebLibrary() {
     return d ? { bpm: d.v.bpm, key: d.keyName } : {};
   }
 
+  let markTimer = 0;
   function select(row) {
     LIB.selected = row; ENG.selected = row;
+    if (LIB.dir && row) {
+      LIB.marks.last[LIB.dir] = row.path;
+      clearTimeout(markTimer);
+      const dir = LIB.dir;
+      markTimer = setTimeout(() => post("/api/bookmarks", { last: { dir, path: row.path } }).catch(() => {}), 1500);
+    }
     $$(".lib-row.sel", rowsEl).forEach((r) => r.classList.remove("sel"));
   }
   // a controller's BROWSE knob: move the selection n rows
@@ -1269,33 +1334,125 @@ function buildWebLibrary() {
     window.addEventListener("pointermove", mv); window.addEventListener("pointerup", upH);
   });
 
-  // batch analysis: BPM + key for the rows on screen, one track at a time
-  let analysing = false;
-  $("#lib-analyse").addEventListener("click", async () => {
-    const btn = $("#lib-analyse");
-    if (analysing) { analysing = false; return; }
-    const todo = LIB.rows.filter((r) => !r.bpm || !r.key);
-    if (!todo.length) { addMsg({ who: "neon", text: "Every track in this list already has a BPM and key." }); return; }
-    analysing = true; btn.classList.add("on");
+  // ---- library analysis ------------------------------------------------
+  // One track at a time in the analysis worker (the decks never stall):
+  // BPM, key, grid, song structure, loudness, energy and a waveform preview,
+  // saved to the track data. ANALYSE does the tracks in this list; AUTO
+  // works through every library in the background, but only while no deck
+  // is playing. The AI structure analyser (structure_ai.py) is queued for
+  // the same tracks and runs on its own in the background.
+  const status = $("#lib-status"), anBtn = $("#lib-analyse"), autoBtn = $("#lib-auto");
+  const LIB_V = 1, failed = new Set();
+  let job = null; // { kind: "list"|"auto", done, total, stop }
+  let auto = true;
+  try { auto = localStorage.getItem("neon.lib.auto") !== "0"; } catch (e) { /* private window */ }
+  autoBtn.classList.toggle("on", auto);
+  const anyPlaying = () => !!ENG && [1, 2].some((n) => ENG.decks[n].v.play);
+  let aiNote = "";
+  async function aiStatus() {
+    try {
+      const j = await getJSON("/api/structure/status");
+      aiNote = !j.available ? "AI analyser not installed" : j.running || j.queued ? `AI analyser: ${j.queued + (j.running ? 1 : 0)} to go` : "AI analyser ready";
+      status.title = j.note || "";
+    } catch (e) { aiNote = ""; }
+    if (!job) showStatus();
+  }
+  aiStatus(); setInterval(aiStatus, 30000);
+  function showStatus() {
+    if (!job) { anBtn.textContent = "ANALYSE"; anBtn.classList.remove("on"); status.textContent = aiNote; return; }
+    if (job.kind === "list") { anBtn.textContent = `ANALYSING ${job.done + 1}/${job.total} · STOP`; anBtn.classList.add("on"); }
+    else status.textContent = job.paused ? "auto analyse waits while a deck plays" : `analysing your libraries… ${job.done} done`;
+  }
+  async function analyseOne(path) {
+    const bytes = await fetch(`/api/audio?path=${encodeURIComponent(path)}`).then((x) => { if (!x.ok) throw new Error(x.statusText); return x.arrayBuffer(); });
+    const buf = await ENG.ctx.decodeAudioData(bytes);
+    const known = await fetch(`/api/trackdata?path=${encodeURIComponent(path)}`).then((r) => r.json()).catch(() => ({}));
+    const rec = await window.neonAnalyseForLibrary(buf);
+    // a grid the DJ already set (or a deck already analysed) is kept as it is
+    if (known.grid_v === 2 && known.bpm) { delete rec.offset; delete rec.grid_v; rec.bpm = known.bpm; }
+    else if (known.bpm && !known.grid_v) { delete rec.offset; rec.bpm = known.bpm; delete rec.grid_v; }
+    if (known.key) rec.key = known.key;
+    rec.an_err = 0;
+    await post("/api/trackdata", { path, data: rec });
+    return Object.assign({}, known, rec);
+  }
+  function applyRow(path, rec) {
+    const r = LIB.rows.find((x) => x.path === path);
+    if (r) { Object.assign(r, rec, { analysed: rec.an_v || 1 }); if (!job || job.kind === "list" || job.done % 5 === 0) drawRows(""); }
+  }
+  async function queueAI(paths) {
+    if (!paths.length) return;
+    try { await post("/api/structure", { paths }); } catch (e) { /* the AI analyser runs only where it's installed */ }
+  }
+  anBtn.addEventListener("click", async () => {
+    if (job && job.kind === "list") { job.stop = true; return; }
+    if (job) job.stop = true; // a background run gives way
+    const todo = LIB.rows.filter((r) => (r.analysed || 0) < LIB_V);
+    if (!todo.length) { addMsg({ who: "neon", text: "Every track in this list is analysed already." }); return; }
+    while (job) await new Promise((res) => setTimeout(res, 100));
     await ENG.start();
-    let done = 0;
+    job = { kind: "list", done: 0, total: todo.length };
+    queueAI(todo.map((r) => r.path));
     for (const r of todo) {
-      if (!analysing) break;
-      btn.textContent = `ANALYSING ${done + 1}/${todo.length} · STOP`;
-      try {
-        const bytes = await fetch(`/api/audio?path=${encodeURIComponent(r.path)}`).then((x) => { if (!x.ok) throw new Error(); return x.arrayBuffer(); });
-        const buf = await ENG.ctx.decodeAudioData(bytes);
-        const an = await window.neonAnalyseBuffer(buf); // in the analysis worker: the decks never stall
-        Object.assign(r, { bpm: an.bpm, key: an.key, length_s: Math.round(buf.duration) });
-        await post("/api/trackdata", { path: r.path, data: { bpm: an.bpm, offset: an.offset, key: an.key, length_s: Math.round(buf.duration) } });
-        drawRows("");
-      } catch (e) { /* unreadable file: skip it */ }
-      done++;
+      if (job.stop) break;
+      showStatus();
+      try { applyRow(r.path, await analyseOne(r.path)); }
+      catch (e) { failed.add(r.path); post("/api/trackdata", { path: r.path, data: { an_v: LIB_V, an_err: 1 } }).catch(() => {}); }
+      job.done++;
       await new Promise((res) => setTimeout(res, 30)); // let the decks breathe
     }
-    analysing = false; btn.classList.remove("on"); btn.textContent = "ANALYSE";
-    addMsg({ who: "neon", text: `Analysed ${done} track${done === 1 ? "" : "s"}. BPM and key now show in the list, and I can use them to suggest what to play next.` });
+    const done = job.done; job = null; showStatus(); drawRows("");
+    addMsg({ who: "neon", text: `Analysed ${done} track${done === 1 ? "" : "s"}: BPM, key, song structure, loudness and energy now show in the list, and I can use them to suggest what to play next.` });
+    if (auto) setTimeout(autoLoop, 5000);
   });
+  autoBtn.addEventListener("click", () => {
+    auto = !auto; autoBtn.classList.toggle("on", auto);
+    try { localStorage.setItem("neon.lib.auto", auto ? "1" : "0"); } catch (e) { /* fine */ }
+    if (auto) autoLoop(); else if (job && job.kind === "auto") job.stop = true;
+  });
+  // background: a batch of un-analysed library tracks at a time, only while
+  // no deck plays (so the CPU is never busy mid-set), then a rest
+  async function autoLoop() {
+    if (!auto || job || !ENG || !ENG.ctx) { if (auto && !job) setTimeout(autoLoop, 20000); return; }
+    let paths = [];
+    try { paths = (await getJSON(`/api/library/todo?v=${LIB_V}&limit=25`)).paths.filter((p) => !failed.has(p)); } catch (e) { paths = []; }
+    if (!paths.length) { setTimeout(autoLoop, 5 * 60000); return; }
+    job = { kind: "auto", done: 0, total: paths.length };
+    queueAI(paths);
+    for (const p of paths) {
+      if (job.stop || !auto) break;
+      while (anyPlaying() && !job.stop && auto) { job.paused = true; showStatus(); await new Promise((res) => setTimeout(res, 5000)); }
+      if (job.stop || !auto) break;
+      job.paused = false; showStatus();
+      try { applyRow(p, await analyseOne(p)); }
+      catch (e) { failed.add(p); post("/api/trackdata", { path: p, data: { an_v: LIB_V, an_err: 1 } }).catch(() => {}); }
+      job.done++;
+      await new Promise((res) => setTimeout(res, 300));
+    }
+    const more = !job.stop; job = null; showStatus(); LIB.redraw();
+    if (auto) setTimeout(autoLoop, more ? 2000 : 30000);
+  }
+  LIB.startAuto = () => setTimeout(autoLoop, 8000); // once audio has started
+
+  // ---- filters and bookmarks ----------------------------------------------
+  $("#lib-filters").addEventListener("click", (e) => {
+    const b = e.target.closest("[data-f]"); if (!b) return;
+    const f = b.dataset.f;
+    if (f === "energy") LIB.filter.energy = LIB.filter.energy === b.dataset.v ? "" : b.dataset.v;
+    else LIB.filter[f] = !LIB.filter[f];
+    $$("#lib-filters [data-f]").forEach((x) => x.classList.toggle("on", x.dataset.f === "energy" ? LIB.filter.energy === x.dataset.v : !!LIB.filter[x.dataset.f]));
+    drawRows("");
+  });
+  $("#lib-mark").addEventListener("click", async () => {
+    if (!LIB.dir) { addMsg({ who: "system", text: "Open a library or a directory first, then ★ bookmarks it." }); return; }
+    const term = q.value.trim(), base = LIB.dir.split("/").filter(Boolean).pop() || "/";
+    const name = (term ? `${base}: ${term}` : base) + (LIB.selected ? ` · ${LIB.selected.title}` : "");
+    const j = await post("/api/bookmarks", { save: { dir: LIB.dir, recursive: LIB.recursive, q: term, path: LIB.selected?.path || "", name } });
+    if (j.saved) { LIB.marks = j; drawTree(); addMsg({ who: "neon", text: `Bookmarked ${name}. It's under BOOKMARKS on the left.` }); }
+    else addMsg({ who: "system", text: j.error || "Couldn't save that bookmark." });
+  });
+  getJSON("/api/bookmarks").then((j) => { LIB.marks = j; drawTree(); }).catch(() => {});
+  LIB.startAuto();
 
   $("#lib-stems").addEventListener("click", async () => {
     const todo = LIB.rows.filter((r) => !r.stems).map((r) => r.path);
@@ -1577,7 +1734,7 @@ function postState() {
     for (const [k, v] of Object.entries(d)) if (typeof v === "number") o[k] = v;
     decks[n] = o;
     tracks[n] = d.loaded && d.track ? { artist: d.track.artist, title: d.track.title, path: d.track.path, key: d.key_name, key_now: d.track_key,
-      section: d.section, next_section: d.next_section, lufs: d.lufs, structure: d.structure } : null;
+      section: d.section, next_section: d.next_section, lufs: d.lufs, energy: d.energy, structure: d.structure } : null;
   }
   post("/api/state", { cid: CID, decks, global: S.global, selected: LIB.selected?.path || null, tracks, automix: ENG.automix.status() });
 }

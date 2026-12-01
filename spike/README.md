@@ -23,7 +23,11 @@ control is also on screen, made for a touchscreen and a mouse.
   autocorrelation plus a comb search), musical key in Camelot notation (chromagram
   matched to Krumhansl key profiles), and a 3-band waveform. Results are cached in
   `~/.config/neonmixmaker/tracks.json` with your hot cues and cue point.
-  **ANALYSE** in the browser does a whole folder in one go.
+  **ANALYSE** in the browser does a whole folder in one go, and **AUTO** (on by
+  default) works through your libraries in the background, but only while no deck
+  is playing. Either way each track gets its BPM, key, beat grid, song structure,
+  loudness (LUFS), an energy rating from 1 to 10 (NEON's own estimate from
+  loudness, how busy the track is and its tempo) and a waveform preview.
 - **The music browser** shows your LIBRARIES (directories you added), this
   session's HISTORY, and a Linux directory tree to BROWSE: `~`, `~/Music`, `/`
   and mounted drives under `/run/media`, `/media` and `/mnt`. Pick a directory to
@@ -31,7 +35,13 @@ control is also on screen, made for a touchscreen and a mouse.
   **+ ADD AS LIBRARY** to keep it. Tap a row to select it; tap **A** or **B** on
   the row, double-tap the row, or (mouse) drag it onto a deck to load it. BPMs
   within 4% of the playing deck and Camelot-compatible keys light up green, and
-  tracks you've played turn blue with a ✓.
+  tracks you've played turn blue with a ✓. Analysed tracks show a waveform
+  preview, energy (NRG) and loudness (LUFS) columns, and a ± on the key when the
+  key changes inside the track; every column sorts. **SHOW** filters the list:
+  keys that mix with the playing deck, tempos within 4%, low, mid or high energy,
+  or tracks not analysed yet. **★** bookmarks where you are (the directory or
+  library, the search and the track you're on) under BOOKMARKS, and reopening any
+  directory takes you back to the track you were on.
 - **The AI** (`agent.py`, `decks.py`) gets a live snapshot of both decks with
   every request and acts only through the deck tools: load a track by name or the
   one you selected, play/stop, sync, EQ/filter/volume ramps timed in beats, loops,
@@ -78,23 +88,29 @@ control is also on screen, made for a touchscreen and a mouse.
   - **The AI** sees each deck's sections, where it is and what's next, key
     changes and loudness, and can `jump_to_section` ("loop the drop", "go back
     to the chorus") and `loop_structure` (phrase or section).
-  - **Optional AI analyser**: if [All-In-One](https://github.com/mir-aidj/all-in-one)
-    (`pip install allin1`, MIT) is installed, NEON runs it in the background once
-    per track and merges its section labels onto the bar grid, keeping NEON's own
-    buildups and drops. It's slow (it separates stems first), so results are
-    cached in `~/.cache/neonmixmaker/structure/`. `NEON_STRUCTURE_CMD` swaps in any
-    other command that writes a JSON file of `{start, end, label}` segments
-    (`{out}` and `{track}` are filled in). Without it, NEON's own analysis is used.
+  - **AI analyser** (built in with the `ai` extra, see below): NEON runs
+    [All-In-One](https://github.com/mir-aidj/all-in-one) (MIT code and weights) in
+    the background on every track you load or analyse, and merges its section
+    labels onto the bar grid, keeping NEON's own buildups and drops. It's slow (it
+    separates stems first), so results are cached in
+    `~/.cache/neonmixmaker/structure/`; the library shows how many are still to
+    go. `NEON_STRUCTURE_CMD` swaps in any other command that writes a JSON file of
+    `{start, end, label}` segments (`{out}` and `{track}` are filled in). If it
+    isn't installed, NEON's own analysis is used.
 
 ## Run it on Arch / Omarchy
 
 ```sh
 cd spike
 python -m venv .venv
-.venv/bin/pip install -e '.[test]'
+.venv/bin/pip install -e '.[test,ai]' --extra-index-url https://download.pytorch.org/whl/cpu
 export ANTHROPIC_API_KEY=...          # only the AI needs it; every manual control works without
 .venv/bin/neonmix-gui                 # add --kiosk for full screen on the touchscreen
 ```
+
+The `ai` extra is the AI structure analyser (All-In-One and PyTorch, about
+1 GB with the CPU build above; leave out `,ai` to skip it). With an NVIDIA card,
+drop the `--extra-index-url` to get the CUDA build.
 
 It opens a Chromium (or Chrome/Brave) app window on http://127.0.0.1:8800/. If
 the browser blocks sound until you touch the screen, the top bar shows
@@ -118,7 +134,7 @@ password, so only on a network you trust). `--auto` starts with AI AUTO on.
 
 ```sh
 .venv/bin/pytest -q
-node --test tests/js/*.test.js   # controller mapping core, auto mix planning, song structure
+node --test tests/js/*.test.js   # controller mapping core, auto mix planning, song structure, library
 ```
 
 ## Licences
@@ -138,6 +154,11 @@ reader, and Mixxx is only a source of ideas and published hardware MIDI numbers 
 no Mixxx code was copied.
 
 Analysis: the song-structure, key and loudness analysis is this project's own
-code. The optional All-In-One analyser is MIT-licensed code that the user
-installs separately. We avoid Essentia (AGPL) and madmom's model files
-(non-commercial).
+code. The AI structure analyser, All-In-One, is MIT-licensed code with
+MIT-licensed weights ([model card](https://huggingface.co/taejunkim/allinone)),
+installed with the `ai` extra; it uses Demucs (MIT), PyTorch (BSD) and madmom's
+signal-processing code (BSD). madmom also ships model files under a
+non-commercial licence that NEON never loads: a build that is sold leaves out
+its `madmom/models` folder. NEON runs All-In-One through its own runner
+(`allin1_runner.py`), which stands in for the NATTEN attention library in plain
+PyTorch and reuses stems NEON already separated. We avoid Essentia (AGPL).

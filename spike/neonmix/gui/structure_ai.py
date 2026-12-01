@@ -56,7 +56,8 @@ def available() -> tuple[bool, str]:
         return True, "custom structure analyser"
     if default_cmd():
         return True, "All-In-One structure analysis"
-    return False, "AI structure analysis isn't installed (optional: pip install allin1); NEON's own analysis is used"
+    return False, ("the AI structure analyser isn't installed (install NEON with its ai extra: "
+                   "pip install -e '.[ai]'); NEON's own analysis is used")
 
 
 def result_file(path: str) -> Path:

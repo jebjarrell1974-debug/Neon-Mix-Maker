@@ -116,6 +116,12 @@ class StemWorker:
         """Whether this track's job is already done (cached). Subclasses override."""
         return stem_files(path) is not None
 
+    def summary(self) -> dict:
+        """How many jobs are waiting, and which one is running."""
+        with self._lock:
+            running = next((p for p, st in self._status.items() if st.get("state") == "running"), None)
+            return {"queued": len(self._q), "running": running}
+
     def status(self, path: str) -> dict:
         if self._done(path):
             return {"state": "done"}

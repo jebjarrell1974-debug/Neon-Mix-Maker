@@ -315,11 +315,19 @@ def make_handler(app: App):
                     return self._json(files.tracks(arg("dir"), arg("recursive") == "1", arg("q")))
                 if url.path == "/api/trackdata":
                     return self._json(files.track_data(arg("path")))
+                if url.path == "/api/bookmarks":
+                    return self._json(files.bookmarks())
+                if url.path == "/api/library/todo":
+                    # tracks in the libraries that the library analysis hasn't seen yet (background ANALYSE)
+                    return self._json({"paths": files.unanalysed(int(arg("v", "1") or 1), min(200, int(arg("limit", "50") or 50)))})
                 if url.path == "/api/audio":
                     return self._audio(arg("path"))
                 if url.path == "/api/stems":
                     ok, note = stems.available()
                     return self._json(dict(app.stems.status(arg("path")), available=ok, note=note))
+                if url.path == "/api/structure/status":
+                    ok, note = structure_ai.available()
+                    return self._json(dict(app.structure.summary(), available=ok, note=note))
                 if url.path == "/api/structure":
                     pth = arg("path")
                     if not files.is_served_audio(pth):
@@ -425,6 +433,26 @@ def make_handler(app: App):
                         if not files.is_served_audio(path):
                             raise ValueError("not an audio file")
                     app.link.automix_cmd(op, **{k: v for k, v in body.items() if k in ("path", "meta", "at", "value", "style", "bars")})
+                elif route == "/api/bookmarks":
+                    if body.get("save"):
+                        return self._json(dict(files.save_bookmark(dict(body["save"])), ok=True))
+                    if body.get("remove"):
+                        return self._json(dict(files.remove_bookmark(str(body["remove"])), ok=True))
+                    if body.get("last"):
+                        last = dict(body["last"])
+                        return self._json(dict(files.remember_position(str(last.get("dir", "")), str(last.get("path", ""))), ok=True))
+                elif route == "/api/structure":
+                    # queue the AI structure analyser for many tracks (library ANALYSE)
+                    ok, note = structure_ai.available()
+                    if not ok:
+                        return self._json({"ok": False, "error": note})
+                    out = {}
+                    for pth in (body.get("paths") or [])[:5000]:
+                        pth = str(pth)
+                        if not files.is_served_audio(pth):
+                            raise ValueError(f"not an audio file: {pth}")
+                        out[pth] = app.structure.request(pth)
+                    return self._json({"ok": True, "jobs": out})
                 elif route == "/api/libraries":
                     if body.get("add"):
                         return self._json({"ok": True, "libraries": files.add_library(str(body["add"]))})

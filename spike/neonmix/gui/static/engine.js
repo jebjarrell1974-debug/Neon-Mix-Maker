@@ -328,7 +328,12 @@ class Deck {
       if (bpm !== this.v.file_bpm) return; // the DJ changed the grid meanwhile
       if (!keep) { this.offset = st.downbeat; saveTrackData(path, { offset: this.offset, grid_v: 2 }); }
       this.setStructure(st);
-      if (st.loudness && cached.lufs !== st.loudness.lufs) saveTrackData(path, { lufs: st.loudness.lufs });
+      // what the library shows (loudness, energy, sections, mini waveform), if it isn't there yet
+      if (window.neonLibraryRecord && (!cached.an_v || cached.an_err || cached.lufs == null)) {
+        const rec = window.neonLibraryRecord({ bpm, key: this.keyName, peaks: this.peaks }, st, buf.duration);
+        for (const k of ["bpm", "key", "offset", "grid_v", "length_s"]) delete rec[k]; // the deck saves its own grid
+        saveTrackData(path, Object.assign(rec, { an_err: 0 }));
+      }
       this.placeAutoCues(cached);
       this.eng.onStructure && this.eng.onStructure(this.n, path);
       this.fetchAIStructure(path, ticket);
@@ -337,6 +342,7 @@ class Deck {
   setStructure(st) {
     this.structure = st;
     this.structureSummary = window.NeonStructure.summary(st);
+    this.energy = window.NeonAnalysis ? window.NeonAnalysis.energyRating(st, this.v.file_bpm) : null;
   }
   // An AI analyser's sections (structure_ai.py), when they're ready, fold in.
   // Asks for it the first time (if one is installed), then checks back now
@@ -1050,7 +1056,7 @@ class Engine {
       const d = this.decks[n];
       const w = d.v.loaded ? d.where() : null;
       decks[n] = Object.assign({}, d.v, { track: d.track, key_name: d.keyName, track_key: d.trackKey(), heard_key: d.heardKey(), offset: d.offset, stem_state: d.stemState, ghost: d.ghost >= 0 && d.frames ? d.ghost / d.frames : -1,
-        section: w?.section?.name || "", next_section: w?.next?.name || "", structure: d.structureSummary, lufs: d.structure?.loudness?.lufs ?? null,
+        section: w?.section?.name || "", next_section: w?.next?.name || "", structure: d.structureSummary, lufs: d.structure?.loudness?.lufs ?? null, energy: d.structure ? d.energy : null,
         pending_section: d.pendingJump?.section ?? -1, edit_queue: d.editQueue.map((q) => q.i), cue_names: Object.assign({}, d.cueNames) });
     }
     return { decks, global: Object.assign({}, this.g) };

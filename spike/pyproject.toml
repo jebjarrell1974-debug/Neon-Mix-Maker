@@ -9,6 +9,9 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest>=8"]
+# the AI structure analyser (All-In-One: MIT code and MIT weights), run in the
+# background by structure_ai.py; NEON's own analysis works without it
+ai = ["allin1>=1.1", "torch>=2.1", "torchaudio>=2.1"]
 
 [project.scripts]
 neonmix = "neonmix.gui.server:main"

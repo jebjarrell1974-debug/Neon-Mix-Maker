@@ -100,6 +100,8 @@ class DeckTools:
             out["key_changes"] = [f"{k.get('key')} from bar {k.get('bar')}" for k in st["key_changes"]]
         if isinstance(t.get("lufs"), (int, float)):
             out["loudness_lufs"] = t["lufs"]
+        if isinstance(t.get("energy"), (int, float)):
+            out["energy"] = t["energy"]
         return out
 
     def _sections(self, deck: int) -> list[dict]:
