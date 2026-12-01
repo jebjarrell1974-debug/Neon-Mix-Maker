@@ -365,9 +365,29 @@ function Overview(canvas, deck) {
     }
     // played part: dimmed
     ctx.fillStyle = "rgba(6,4,14,0.55)"; ctx.fillRect(0, 0, pos * w, h);
-    // phrase grid: a line every 16 beats, brighter every 64
+    // song sections: a coloured band along the bottom, a faint tint above,
+    // names where they fit, and a line at every phrase
+    const st = E.structure;
+    if (st && st.sections.length && d.duration) {
+      const bandH = Math.max(5 * dpr, Math.round(h * 0.2));
+      ctx.font = `${Math.max(7, Math.round(h * 0.17 / dpr)) * dpr}px "Departure Mono", monospace`; ctx.textBaseline = "top"; ctx.textAlign = "left";
+      for (const sec of st.sections) {
+        const x0 = sec.start / d.duration * w, x1 = Math.min(w, sec.end / d.duration * w), col = cueColor(sec.color);
+        ctx.globalAlpha = 0.09; ctx.fillStyle = col; ctx.fillRect(x0, 0, x1 - x0, h - bandH);
+        ctx.globalAlpha = 0.9; ctx.fillRect(x0, h - bandH, Math.max(1, x1 - x0 - dpr), bandH);
+        ctx.globalAlpha = 1;
+        const label = sec.name.replace("BREAKDOWN", "BREAK").replace("INSTRUMENTAL", "INST");
+        if (x1 - x0 > ctx.measureText(label).width + 6 * dpr) { ctx.fillStyle = col; ctx.fillText(label, x0 + 3 * dpr, 2 * dpr); }
+      }
+      for (let b = st.phraseBar; st.downbeat + b * st.barSec < d.duration; b += st.phraseBars) {
+        const x = Math.round((st.downbeat + b * st.barSec) / d.duration * w) + 0.5;
+        ctx.strokeStyle = "rgba(230,225,255,0.18)"; ctx.lineWidth = 1;
+        ctx.beginPath(); ctx.moveTo(x, h * 0.25); ctx.lineTo(x, h - bandH); ctx.stroke();
+      }
+    }
+    // phrase grid (before the structure is ready): a line every 16 beats, brighter every 64
     const beats = (d.duration || 0) * (d.file_bpm || 0) / 60, off = (E.offset || 0) / (d.duration || 1);
-    if (beats > 0) {
+    if (beats > 0 && !(st && st.sections.length)) {
       for (let b = 0; b < beats; b += 16) {
         const x = Math.round((off + b / beats) * w) + 0.5;
         ctx.strokeStyle = b % 64 === 0 ? "rgba(230,225,255,0.35)" : "rgba(230,225,255,0.13)";
@@ -540,6 +560,13 @@ function Wave(canvas, deck) {
     const base = cx - nowS * pxPerSec; // x of the track's start
     const k0 = Math.floor(-base / TILE), k1 = Math.floor((w - base) / TILE);
     const trackTiles = Math.ceil(E.frames / E.sr * pxPerSec / TILE);
+    // song sections, tinted under the waveform
+    const st = E.structure;
+    if (st) for (const sec of st.sections) {
+      const x0 = base + sec.start * pxPerSec, x1 = base + sec.end * pxPerSec;
+      if (x1 < 0 || x0 > w) continue;
+      ctx.globalAlpha = 0.12; ctx.fillStyle = cueColor(sec.color); ctx.fillRect(x0, 0, x1 - x0, h); ctx.globalAlpha = 1;
+    }
     // loop region (under the waveform)
     if (E.v.loop_on && E.loop) {
       const x0 = base + E.loop.start / E.sr * pxPerSec, x1 = base + E.loop.end / E.sr * pxPerSec;
@@ -569,7 +596,8 @@ function Wave(canvas, deck) {
       ctx.font = `${8 * dpr}px "Departure Mono", monospace`; ctx.textAlign = "left"; ctx.textBaseline = "top";
       for (let b = Math.ceil((t0 - E.offset) / beat); E.offset + b * beat < t1; b++) {
         const x = Math.round(base + (E.offset + b * beat) * pxPerSec) + 0.5;
-        const bar = ((b % 4) + 4) % 4 === 0, phrase = ((b % 16) + 16) % 16 === 0;
+        const bar = ((b % 4) + 4) % 4 === 0;
+        const phrase = st ? bar && (((Math.floor(b / 4) - st.phraseBar) % st.phraseBars) + st.phraseBars) % st.phraseBars === 0 : ((b % 16) + 16) % 16 === 0;
         if (!bar && beat * pxPerSec < 5 * dpr) continue;
         ctx.strokeStyle = phrase ? "rgba(255,255,255,0.6)" : bar ? "rgba(255,255,255,0.32)" : "rgba(220,210,255,0.1)";
         ctx.lineWidth = phrase ? 1.5 * dpr : 1;
@@ -610,6 +638,18 @@ function Wave(canvas, deck) {
       ctx.strokeStyle = "#fff"; ctx.setLineDash([4 * dpr, 4 * dpr]); ctx.lineWidth = 1.5 * dpr;
       ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, h); ctx.stroke(); ctx.setLineDash([]);
       ctx.fillStyle = "#fff"; ctx.font = `${8 * dpr}px "Departure Mono", monospace`; ctx.textAlign = "left"; ctx.textBaseline = "middle"; ctx.fillText("JUMP", x + 4 * dpr, mid);
+    }
+    // section names, where each section starts
+    if (st) {
+      ctx.font = `bold ${9 * dpr}px "Departure Mono", monospace`; ctx.textBaseline = "top"; ctx.textAlign = "left";
+      for (const sec of st.sections) {
+        const x = base + sec.start * pxPerSec;
+        if (x < -120 * dpr || x > w) continue;
+        const col = cueColor(sec.color), tw = ctx.measureText(sec.name).width + 8 * dpr;
+        ctx.fillStyle = col; ctx.fillRect(x, 12 * dpr, 2 * dpr, h - 12 * dpr);
+        ctx.fillRect(x, 12 * dpr, tw, 12 * dpr);
+        ctx.fillStyle = "#06040e"; ctx.fillText(sec.name, x + 4 * dpr, 13.5 * dpr);
+      }
     }
     // slip: where the track would be
     if (E.ghost >= 0) {
@@ -723,6 +763,17 @@ function buildDeck(section) {
       return;
     }
     if (mode === "grid") { press(deck, GRID_PADS[i][1], true); press(deck, GRID_PADS[i][1], false); return; }
+    if (mode === "sect") {
+      const secs = ENG?.decks[deck]?.structure?.sections || [];
+      const more = secs.length > 8 && i === 7;
+      if (more) { sectPage = sectPage ? 0 : 7; sectKey = ""; return; }
+      const n = sectPage + i + 1;
+      if (n > secs.length) return;
+      const name = del ? `section_loop_${n}` : `section_${n}`;
+      press(deck, name, true); press(deck, name, false);
+      if (del) { del = false; delBtn.classList.toggle("on", false); }
+      return;
+    }
     if (mode === "stem") {
       if (!val(deck, "stems_ready")) { ENG.prepareStems(deck); return; }
       if (i < 4) { setCtl(deck, STEM_CTL[i], val(deck, STEM_CTL[i], 1) > 0.5 ? 0 : 1); return; }
@@ -749,10 +800,13 @@ function buildDeck(section) {
     if (mode === "cue") press(deck, `hotcue_${i + 1}`, false);
     else if (mode === "roll") press(deck, i < 4 ? "roll" : ROLL_MOVES[i - 4][1], false);
   }
+  let sectPage = 0, sectKey = "", cueKey = "";
   function layout() {
+    sectKey = ""; cueKey = "";
     padEls.forEach((p, i) => {
       p.className = "pad"; p.style.removeProperty("--pc");
       if (mode === "cue") p.innerHTML = `<small>${i + 1}</small>CUE ${i + 1}`;
+      else if (mode === "sect") p.innerHTML = "";
       else if (mode === "loop") p.innerHTML = `<small>LOOP</small>${fmtSize(LOOP_SIZES[i])}`;
       else if (mode === "roll") p.innerHTML = i < 4 ? `<small>ROLL</small>${fmtSize(ROLL_SIZES[i])}` : `<small>${ROLL_MOVES[i - 4][2]}</small>${ROLL_MOVES[i - 4][0]}`;
       else if (mode === "grid") p.innerHTML = `<small>${GRID_PADS[i][2]}</small>${GRID_PADS[i][0]}`;
@@ -769,6 +823,8 @@ function buildDeck(section) {
     elapsed: $(".el", section), rem: $(".rem", section), ratev: $(".ratev", section), range: rangeBtn,
     cue: $(".cue", section), play: $(".play", section),
   };
+  el.phrase = $(".phrase", section); el.psec = $(".psec", section); el.psecHtml = null;
+  el.pm = Array.from({ length: 8 }, () => $(".pmeter", section).appendChild(document.createElement("i")));
   const flags = $$("[data-toggle]", section).filter((b) => b.classList.contains("flag"));
   el.sync = $(".btn.sync", section); el.syncNote = $(".btn.sync small", section);
   el.key.parentElement.title = "Tap to match this key to the other deck";
@@ -790,7 +846,7 @@ function buildDeck(section) {
       el.artist.textContent = !d.loaded ? "pick a track below, then LOAD (or tap A / B on the row)" : (t ? (t.artist || "") + (t.guess ? "  (best guess)" : "") : "title not found in library");
     }
     el.bpm.textContent = d.bpm ? d.bpm.toFixed(1) : "--.-";
-    const heard = d.heard_key || d.key_name;
+    const heard = d.heard_key || d.track_key || d.key_name;
     el.key.textContent = heard && heard !== "unknown" ? heard : "--";
     el.key.classList.toggle("shifted", !!heard && heard !== d.key_name);
     const other = S.decks[deck === 1 ? 2 : 1];
@@ -810,7 +866,54 @@ function buildDeck(section) {
     el.play.classList.toggle("lit", !!d.play_lit);
     flags.forEach((f) => f.classList.toggle("on", !!val(deck, f.dataset.toggle)));
     flags.find((f) => f.dataset.toggle === "slip")?.classList.toggle("slipping", !!d.slipping);
+    // phrase meter: the 8 bars of this phrase (the current one lit with the
+    // beat), the section here and the next one with a bar countdown
+    const E = ENG?.decks[deck], st = E?.structure;
+    const w = st && d.loaded ? E.where() : null;
+    if (w) {
+      const sc = w.section ? cueColor(w.section.color) : "";
+      el.phrase.style.setProperty("--sc", sc || "var(--acc)");
+      el.pm.forEach((c, k) => { c.className = k < w.inPhrase ? "on" : k === w.inPhrase ? (d.play && d.phrase_beat === 1 ? "now" : "on") : ""; if (k === 7 && w.inPhrase === 7) c.classList.add("last"); });
+      const nxt = w.next ? ` → ${escapeHtml(w.next.name)} <small>${w.barsToNext <= 0.25 ? "now" : `in ${Math.ceil(w.barsToNext)}`}</small>` : "";
+      const html = `<b>${escapeHtml(w.section ? w.section.name : "")}</b>${nxt}${d.armed ? " · <b>WAITING FOR PHRASE</b>" : ""}`;
+      if (html !== el.psecHtml) { el.psec.innerHTML = html; el.psecHtml = html; }
+    } else if (el.psecHtml !== (d.loaded ? "…" : "")) {
+      el.pm.forEach((c) => { c.className = ""; });
+      el.psec.innerHTML = d.loaded && d.file_bpm ? "<small>reading the song…</small>" : "";
+      el.psecHtml = d.loaded ? "…" : "";
+    }
+    if (d.lufs != null) el.key.parentElement.title = `Tap to match this key to the other deck · loudness ${d.lufs} LUFS` + ((st?.keys?.length || 0) > 1 ? ` · key changes: ${st.keys.map((k) => `${k.key} at bar ${k.bar + 1}`).join(", ")}` : "");
+    if (mode === "sect") {
+      const secs = st?.sections || [];
+      const key = secs.map((x) => x.name).join("|") + sectPage;
+      if (key !== sectKey) {
+        sectKey = key;
+        padEls.forEach((p, i) => {
+          const more = secs.length > 8 && i === 7, sec = secs[sectPage + i];
+          p.className = "pad"; p.style.removeProperty("--pc");
+          if (more) { p.innerHTML = `<small>${sectPage ? "1-7" : `8-${secs.length}`}</small>${sectPage ? "◀ BACK" : "MORE ▶"}`; return; }
+          if (!sec) { p.innerHTML = ""; return; }
+          p.classList.add("set"); p.style.setProperty("--pc", cueColor(sec.color));
+          p.innerHTML = `<small>${sec.bars} BARS</small>${escapeHtml(sec.name)}`;
+        });
+      }
+      const cur = (d.section_index || 0) - 1, queue = d.edit_queue || [];
+      padEls.forEach((p, i) => {
+        const idx = sectPage + i;
+        if (secs.length > 8 && i === 7) return;
+        p.classList.toggle("active", idx === cur);
+        p.classList.toggle("armed", idx === d.pending_section);
+        let q = p.querySelector("i.q");
+        const pos = queue.indexOf(idx);
+        if (pos >= 0) { if (!q) { q = document.createElement("i"); q.className = "q"; p.appendChild(q); } q.textContent = String(pos + 1); }
+        else if (q) p.removeChild(q);
+      });
+      stemNote.textContent = !d.loaded ? "load a track to see its sections" : !secs.length ? "reading the song's structure…"
+        : del ? "tap a section to loop it" : `tap: jump on the next ${d.phrase_sync ? "phrase" : "bar"} · tap more to queue a re-edit${queue.length ? ` (${queue.length} queued)` : ""} · DEL then tap: loop`;
+    }
     if (mode === "cue") {
+      const names = d.cue_names || {}, ck = JSON.stringify(names);
+      if (ck !== cueKey) { cueKey = ck; padEls.forEach((p, i) => { p.innerHTML = `<small>${i + 1}</small>${escapeHtml(names[i + 1] || `CUE ${i + 1}`)}`; }); }
       padEls.forEach((p, i) => {
         const n = i + 1, status = d[`hotcue_${n}_status`];
         p.classList.toggle("set", !!status);
@@ -1411,7 +1514,7 @@ let deckRenders = [], mixerRender = () => {}, automixRender = () => {};
 let seenChat = 0;
 
 // commands from the AI (web mode): the server queues them, the page runs them
-const MOMENTARY = /^(cue|hotcue_\d(_clear)?|loop_auto|reloop|loop_in|loop_out|loop_halve|loop_double|jump_back|jump_fwd|bend_up|bend_down|load|eject|roll|censor|brake|spinback|echo_out|grid_\w+|bpm_(up|down))$/;
+const MOMENTARY = /^(cue|hotcue_\d(_clear)?|loop_auto|reloop|loop_in|loop_out|loop_halve|loop_double|jump_back|jump_fwd|bend_up|bend_down|load|eject|roll|censor|brake|spinback|echo_out|grid_\w+|bpm_(up|down)|section_(loop_)?\d{1,2}|section_(next|prev)|loop_(section|phrase)|edit_clear)$/;
 function runCommand(c) {
   if (c.t === "panic") ENG.panic();
   else if (c.t === "load") {
@@ -1473,7 +1576,8 @@ function postState() {
     const d = S.decks[n], o = {};
     for (const [k, v] of Object.entries(d)) if (typeof v === "number") o[k] = v;
     decks[n] = o;
-    tracks[n] = d.loaded && d.track ? { artist: d.track.artist, title: d.track.title, path: d.track.path, key: d.key_name } : null;
+    tracks[n] = d.loaded && d.track ? { artist: d.track.artist, title: d.track.title, path: d.track.path, key: d.key_name, key_now: d.track_key,
+      section: d.section, next_section: d.next_section, lufs: d.lufs, structure: d.structure } : null;
   }
   post("/api/state", { cid: CID, decks, global: S.global, selected: LIB.selected?.path || null, tracks, automix: ENG.automix.status() });
 }

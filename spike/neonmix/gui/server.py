@@ -32,7 +32,7 @@ from typing import Any
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 from ..decks import DeckTools, SafetyError
-from . import audio_devices, controllers, files, recorder, stems
+from . import audio_devices, controllers, files, recorder, stems, structure_ai
 from ..link import DECKS, LinkError, PageLink
 
 STATIC = Path(__file__).with_name("static")
@@ -61,6 +61,8 @@ class App:
         self.hosts = hosts
         self.link = link or PageLink()
         self.stems = stems.StemWorker(hold=lambda: bool((self.link.automix or {}).get("mixing")))
+        # optional AI section labels (structure_ai.py); NEON's own analysis runs in the page regardless
+        self.structure = structure_ai.StructureWorker(hold=lambda: bool((self.link.automix or {}).get("mixing")))
         self.recorder = recorder.Recorder()
         self.decks = DeckTools(self.link, confirm=None if auto else self._confirm, stems=self.stems)
         self._agent = agent
@@ -318,6 +320,14 @@ def make_handler(app: App):
                 if url.path == "/api/stems":
                     ok, note = stems.available()
                     return self._json(dict(app.stems.status(arg("path")), available=ok, note=note))
+                if url.path == "/api/structure":
+                    pth = arg("path")
+                    if not files.is_served_audio(pth):
+                        raise ValueError(f"not an audio file: {pth}")
+                    ok, note = structure_ai.available()
+                    if ok and arg("request") == "1":
+                        app.structure.request(pth)
+                    return self._json(dict(app.structure.info(pth), available=ok, note=note))
                 if url.path == "/api/stemfile":
                     found = stems.stem_files(arg("path"))
                     if not found or arg("stem") not in found:

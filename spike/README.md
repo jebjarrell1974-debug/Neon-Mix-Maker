@@ -55,6 +55,36 @@ control is also on screen, made for a touchscreen and a mouse.
   stems (Spotify), they run as their EQ or filter twin. **MIX NOW** starts the next
   transition on the next bar. The AI drives all of it: "auto mix, shuffle the stem
   transitions", "mix the next one with a vocal swap", "queue up something by …".
+- **Song structure** (`structure.js`, our own analysis, run in the analysis worker
+  right after a track loads) finds the downbeat (bar 1, past any pickup), the
+  8-bar phrase grid, the sections (INTRO, VERSE, CHORUS, BUILDUP, DROP, BREAKDOWN,
+  BRIDGE, OUTRO, numbered), key changes inside the track, and loudness per
+  ITU-R BS.1770-4 / EBU R128 (integrated LUFS, loudness range, true peak). You see
+  it as coloured section bands on the overview and the waveform, phrase lines,
+  and a **phrase meter** under the title: eight cells for the bars of this
+  phrase, the section now, the next one and how many bars away it is. The key
+  readout follows key changes; hover it for the loudness.
+  - **SECT** pads: one per section. Tap to jump there on the next phrase
+    (straight there when stopped); tap more to queue a live re-edit, each jump
+    firing at the end of the section before. DEL then tap loops that section.
+    More than 8 sections page with **MORE ▶**.
+  - **PHRASE** (on by default): PLAY on a phrase start while the other deck plays
+    waits for the other deck's next phrase, SYNC lines up the phrases, not just
+    the beats, and jumps wait for the phrase.
+  - **Auto cues**: a newly analysed track with no hot cues gets them on its
+    sections (named, coloured). Your own cues are never touched.
+  - **Auto mix** mixes out at the OUTRO section, on a phrase, and measures the
+    incoming intro from its INTRO section.
+  - **The AI** sees each deck's sections, where it is and what's next, key
+    changes and loudness, and can `jump_to_section` ("loop the drop", "go back
+    to the chorus") and `loop_structure` (phrase or section).
+  - **Optional AI analyser**: if [All-In-One](https://github.com/mir-aidj/all-in-one)
+    (`pip install allin1`, MIT) is installed, NEON runs it in the background once
+    per track and merges its section labels onto the bar grid, keeping NEON's own
+    buildups and drops. It's slow (it separates stems first), so results are
+    cached in `~/.cache/neonmixmaker/structure/`. `NEON_STRUCTURE_CMD` swaps in any
+    other command that writes a JSON file of `{start, end, label}` segments
+    (`{out}` and `{track}` are filled in). Without it, NEON's own analysis is used.
 
 ## Run it on Arch / Omarchy
 
@@ -80,7 +110,7 @@ password, so only on a network you trust). `--auto` starts with AI AUTO on.
 | Platter | top: scratch; outer ring: nudge the tempo; wheel: nudge |
 | Waveform | drag to scratch or scrub; wheel to zoom (2 to 32 s) |
 | Overview | tap to jump (hold while the deck is playing) |
-| Pads | HOT CUE (tap empty to set, DEL then tap to delete), LOOP sizes, JUMP |
+| Pads | HOT CUE (tap empty to set, DEL then tap to delete), LOOP sizes, JUMP, SECT (jump to a section on the next phrase; DEL then tap loops it) |
 | Keys | Z/X cue/play A, M/, cue/play B, 1-4 and 7-0 hot cues, / to type to the AI, Esc panic |
 | CONTROLLER | DJ controllers (plug in, set up, learn, import) and audio outputs (controller sound card, headphone cue). See [CONTROLLERS.md](CONTROLLERS.md) |
 
@@ -88,7 +118,7 @@ password, so only on a network you trust). `--auto` starts with AI AUTO on.
 
 ```sh
 .venv/bin/pytest -q
-node --test tests/js/*.test.js   # controller mapping core, auto mix planning
+node --test tests/js/*.test.js   # controller mapping core, auto mix planning, song structure
 ```
 
 ## Licences
@@ -106,3 +136,8 @@ Bundled third-party components, all permissive (see
 No GPL code or libraries: tags are read by this project's own small ID3/Vorbis
 reader, and Mixxx is only a source of ideas and published hardware MIDI numbers —
 no Mixxx code was copied.
+
+Analysis: the song-structure, key and loudness analysis is this project's own
+code. The optional All-In-One analyser is MIT-licensed code that the user
+installs separately. We avoid Essentia (AGPL) and madmom's model files
+(non-commercial).

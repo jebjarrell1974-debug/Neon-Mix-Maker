@@ -49,6 +49,13 @@ or A/B with the same number).
 - Stems: when a deck's status says stems_ready you can move its vocals, drums, bass and melody \
 separately with set_stem (for example an instrumental by muting vocals, or an acapella over the \
 other deck). If stems aren't ready, say so and offer prepare_stems.
+- Song structure: once a track is analysed, its deck status lists its sections (intro, verse, \
+chorus, buildup, drop, breakdown, bridge, outro, numbered), the section playing now, the next one \
+and how many bars away it is, key changes, and loudness. Use jump_to_section to jump to or loop a \
+section on the next phrase ("go back to the chorus", "loop the drop"); several jumps in a row queue \
+up as a live re-edit. loop_structure loops the current phrase or section. Time transitions to the \
+structure: mix out in an outro or breakdown, and bring the next track in so its drop lands on a \
+phrase.
 - The DJ's hands always win. Never fight a manual change; work from the new state."""
 
 
@@ -173,6 +180,18 @@ TOOLS = [
     ),
     _tool("mix_now", "Start auto mix's next transition now, on the next bar.", {}),
     _tool(
+        "jump_to_section",
+        "Jump a deck to a section of its song on the next phrase (or straight there if stopped); "
+        "loop true also loops that section. section: its number, its name (e.g. 'DROP 2') or a kind "
+        "('drop', 'chorus', 'breakdown'... = the next one of that kind).",
+        {"deck": DECK, "section": {"type": "string"}, "loop": {"type": "boolean"}},
+    ),
+    _tool(
+        "loop_structure",
+        "Loop the phrase (8 bars) or the whole section the deck is playing.",
+        {"deck": DECK, "what": {"type": "string", "enum": ["phrase", "section"]}},
+    ),
+    _tool(
         "search_library",
         "Search the DJ's music libraries (read-only) to suggest tracks. Empty strings and 0 mean "
         "no filter. Keys are Camelot, e.g. '8A'. BPM and key are known for tracks that have been "
@@ -221,6 +240,10 @@ def run_tool(decks: DeckTools, name: str, args: dict[str, Any]) -> str:
         return decks.queue_track(args["query"], args["position"])
     if name == "mix_now":
         return decks.mix_now()
+    if name == "jump_to_section":
+        return decks.jump_to_section(args["deck"], args["section"], bool(args.get("loop")))
+    if name == "loop_structure":
+        return decks.loop_structure(args["deck"], args["what"])
     if name == "search_library":
         rows = decks.search(
             args["query"],

@@ -8,6 +8,8 @@
 //   neonAnalyseTrack(L, R, sr, known)  -> {an, L, R}   (L/R handed back)
 //   neonPrepareStems(chans, sr, mix)   -> {stems, peaks}
 //   neonAnalyseBuffer(audioBuffer)     -> an            (batch ANALYSE)
+//   neonAnalyseStructure(L, R, sr, bpm, offset, keepDownbeat) -> st
+//     sections, phrases, downbeat, key over time, loudness (structure.js)
 "use strict";
 
 // Per-stem waveform: peak level of each stem in the same bins as the mix
@@ -184,6 +186,11 @@ function bufferOf(L, R, sr) {
   return { sampleRate: sr, length: L.length, duration: L.length / sr, numberOfChannels: R && R !== L ? 2 : 1, getChannelData: (c) => (c && R ? R : L) };
 }
 
+// structure.js: loaded before this file on the page and in the worker
+const Structure = typeof NeonStructure !== "undefined" ? NeonStructure
+  : typeof self !== "undefined" && self.NeonStructure ? self.NeonStructure
+  : typeof require === "function" ? require("./structure.js") : null;
+
 const NeonAnalysis = { analyse, detectKey, stemPeaks, stemPeakRaw, normalizeStemPeaks, toI16, bufferOf, runInline };
 if (typeof self !== "undefined") self.NeonAnalysis = NeonAnalysis;
 if (typeof module === "object" && module.exports) module.exports = NeonAnalysis;
@@ -216,6 +223,9 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     const L = new Float32Array(buf.getChannelData(0)), R = buf.numberOfChannels > 1 ? new Float32Array(buf.getChannelData(1)) : null;
     return (await window.neonAnalyseTrack(L, R, buf.sampleRate, null)).an;
   };
+  // one call per track after it loads; the deck plays meanwhile
+  window.neonAnalyseStructure = (L, R, sr, bpm, offset, keepDownbeat) =>
+    call({ op: "structure", L, R, sr, bpm, offset, keepDownbeat }, uniq([L.buffer, R && R.buffer])).then((r) => r.st);
   window.neonAnalyse = analyse;
   window.neonDetectKey = detectKey;
 }
@@ -231,6 +241,10 @@ function runInline(m) {
     const peak = m.mix ? stemPeakRaw(bufferOf(m.L, R, m.sr), m.mix) : null;
     const L16 = toI16(m.L);
     return { stem: { L: L16, R: R !== m.L ? toI16(R) : L16 }, peak };
+  }
+  if (m.op === "structure") {
+    if (!Structure) throw new Error("structure analysis isn't loaded");
+    return { st: Structure.analyse(m.L, m.R && m.R !== m.L ? m.R : null, m.sr, m.bpm, m.offset, { keepDownbeat: !!m.keepDownbeat }) };
   }
   throw new Error(`unknown analysis op ${m.op}`);
 }

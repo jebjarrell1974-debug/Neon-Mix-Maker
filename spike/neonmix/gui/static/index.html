@@ -87,7 +87,7 @@
       <div class="key"><b>--</b><span>KEY</span></div>
     </div>
   </div>
-  <div class="dtime"><span class="el">0:00.0</span><span class="rem">-0:00.0</span></div>
+  <div class="dtime"><span class="el">0:00.0</span><span class="phrase" title="Phrase meter: the bars of this 8-bar phrase, the section you're in and what comes next"><span class="pmeter"></span><span class="psec"></span></span><span class="rem">-0:00.0</span></div>
   <canvas class="wave"></canvas>
   <canvas class="overview" height="44"></canvas>
   <div class="dbody">
@@ -105,6 +105,7 @@
         <button class="flag" data-toggle="key_match" title="Shift this track's key (up to 2 semitones) so it fits the other deck's key">KEY MATCH</button>
         <button class="flag" data-toggle="slip" title="Slip: scratch, loop, roll or hold a cue, and the track carries on underneath; let go and it picks up where it would have been">SLIP</button>
         <button class="flag" data-toggle="quantize">QNT</button>
+        <button class="flag" data-toggle="phrase_sync" title="Phrase sync: PLAY on a phrase start waits for the other deck's next phrase; SYNC and section jumps line up on the phrase">PHRASE</button>
       </div>
       <div class="pitch">
         <button class="hud sm bend" data-hold="bend_up">+</button>
@@ -122,6 +123,7 @@
       <button data-mode="roll" title="Loop rolls, censor, brake, spinback, echo out (hold)">ROLL</button>
       <button data-mode="jump">JUMP</button>
       <button data-mode="stem" title="Vocals, drums, bass and melody">STEMS</button>
+      <button data-mode="sect" title="Song sections: tap to jump there on the next phrase; tap more to queue a live re-edit; DEL then tap to loop a section">SECT</button>
       <button data-mode="grid" title="Beat grid: tap tempo, double, half, set the beat, nudge">GRID</button>
       <button data-shift class="shift" title="Hold or tap, then tap a hot cue to delete it">DEL</button>
       <button class="hud sm load" data-hold="load" title="Load the track selected in the music browser">LOAD</button>
@@ -134,6 +136,7 @@
   </div>
 </template>
 
+<script src="/static/structure.js"></script>
 <script src="/static/analysis.js"></script>
 <script src="/static/engine.js"></script>
 <script src="/static/automix.js"></script>

@@ -2,7 +2,7 @@
 // main thread (see analysis.js). Big arrays come in and go back transferred,
 // never copied.
 "use strict";
-importScripts("/static/analysis.js");
+importScripts("/static/structure.js", "/static/analysis.js");
 
 onmessage = (e) => {
   const m = e.data;

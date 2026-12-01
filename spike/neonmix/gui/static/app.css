@@ -436,3 +436,17 @@ body[data-panel="hud"] #confirm { display: none; }
 .confirm.standby { z-index: 60; background: oklch(12.8% 0.017 292 / 0.92); }
 /* master meters: the limiter is working hard */
 .lim { box-shadow: 0 0 0 1px var(--red), 0 0 8px var(--red); }
+
+/* song structure: phrase meter, section pads */
+.dtime .phrase { flex: 1; display: flex; align-items: center; justify-content: center; gap: 0.6em; min-width: 0; font-size: calc(var(--u) * 1.0); letter-spacing: 0.08em; color: var(--ash); }
+.pmeter { display: inline-flex; gap: 2px; }
+.pmeter i { width: calc(var(--u) * 0.9); height: calc(var(--u) * 0.9); border: 1px solid var(--hair); background: var(--ink-1); }
+.pmeter i.on { background: var(--sc, var(--acc)); border-color: var(--sc, var(--acc)); }
+.pmeter i.now { background: var(--bone); border-color: var(--bone); }
+.pmeter i.last { box-shadow: 0 0 6px var(--bone); }
+.psec { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.psec b { color: var(--sc, var(--bone)); font-weight: 700; }
+.pads[data-mode="sect"] .stemnote { display: block; }
+.pads[data-mode="sect"] .pad.set { font-size: calc(var(--u) * 1.0); }
+.pad.armed { animation: blink 0.5s steps(2) infinite; }
+.pad i.q { position: absolute; right: 6px; top: 4px; font-style: normal; font-size: calc(var(--u) * 0.8); background: var(--bone); color: var(--void); padding: 0 4px; }
