@@ -34,9 +34,30 @@ licence files are kept alongside the fonts, as the OFL requires.
 - Declared in `spike/pyproject.toml` as `anthropic>=2.14`
 - Only needed for the AI co-pilot. **Every manual control works without it.**
 
+## Optional AI structure analyser (the `ai` extra, installed by pip, not bundled)
+
+Installed only with `pip install -e '.[ai]'`. NEON's own song-structure, key and
+loudness analysis (`structure.js`) is this project's code and needs none of these.
+
+### All-In-One (`allin1`) — MIT
+- Code: https://github.com/mir-aidj/all-in-one — Copyright (c) Taejun Kim
+- Trained weights: https://huggingface.co/taejunkim/allinone — MIT
+- Run through `spike/neonmix/gui/allin1_runner.py`, which provides NATTEN's
+  neighbourhood-attention functions in plain PyTorch, so NATTEN is not needed.
+
+### Demucs — MIT
+- https://github.com/facebookresearch/demucs (used by All-In-One to split stems)
+
+### PyTorch, torchaudio — BSD-3-Clause
+
+### madmom — BSD (code); model files CC BY-NC-SA (non-commercial)
+- All-In-One uses madmom's signal-processing code only. NEON never loads
+  madmom's bundled model files, which are under a non-commercial licence; a
+  build distributed commercially should leave out the `madmom/models` folder.
+
 ## Not used
 
-Mixxx was a source of *ideas and published hardware MIDI numbers only*. No Mixxx
+Essentia (AGPL) is not used. Mixxx was a source of *ideas and published hardware MIDI numbers only*. No Mixxx
 code or controller-mapping code was copied, and Mixxx (GPL) is not linked,
 bundled or required. Tag reading is this project's own small ID3/Vorbis reader
 rather than a GPL tag library.
