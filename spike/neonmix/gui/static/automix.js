@@ -55,19 +55,51 @@
   }
 
   // ------------------------------------------------------- transition plans
-  // A plan is { beats, inStart, steps }. Steps are timed in beats from the
-  // transition start: { at, who: "out"|"in"|"x", name, to, over } or
+  // A plan is { beats, inStart, steps, dipless }. Steps are timed in beats from
+  // the transition start: { at, who: "out"|"in"|"x", name, to, over, shape } or
   // { at, who, press }. "x" is the crossfader as a fraction from the outgoing
-  // side (0) to the incoming side (1); 0.5 is the centre.
+  // side (0) to the incoming side (1); 0.5 is the centre. shape "ep" fades on
+  // an equal-power curve.
+  //
+  // Stem plans run "dipless": the crossfader jumps to the centre with both
+  // decks at full, and the stem levels do all the fading. The rules they keep,
+  // so a stem mix sounds like a DJ did it rather than a mute button:
+  //  - the incoming stems start silent and fade in (never at full on beat 0)
+  //  - only one kick at a time: the incoming deck's low end stays cut while
+  //    the outgoing drums play, and the kicks trade on a bar line
+  //  - the basslines trade on a downbeat, quickly, never overlapping
+  //  - two vocals never sing over each other: one leaves, then the other comes
+  //  - every other fade is at least a bar long, on an equal-power curve
+  //  - moves land on the transition's quarter and half points, which are bar
+  //    and phrase lines because the transition itself starts on a phrase
   const STEMS = ["stem_vocals", "stem_drums", "stem_bass", "stem_melody"];
+  const STEM_MIN_BEATS = 32; // stem transitions are at least 8 bars
   function plan(style, beats) {
-    const L = Math.max(4, beats);
-    const h = L / 2, q = L / 4;
+    const st = STYLES[style];
+    if (!st) throw new Error(`unknown transition ${style}`);
+    const L = Math.max(st.stems ? STEM_MIN_BEATS : 4, beats);
+    const h = L / 2, q = L / 4, e = L / 8;
     const s = [];
-    const add = (at, who, name, to, over = 0) => s.push({ at, who, name, to, over });
+    const add = (at, who, name, to, over = 0, shape) => s.push(shape ? { at, who, name, to, over, shape } : { at, who, name, to, over });
+    const ep = (at, who, name, to, over) => add(at, who, name, to, over, "ep");
     const press = (at, who, p) => s.push({ at, who, press: p });
     const inStems = (lvls) => STEMS.forEach((k, i) => add(0, "in", k, lvls[i]));
-    let inStart = 0, total = L;
+    // stem moves
+    const xIn = (at, k, over) => ep(at, "in", k, 1, over);
+    const xOut = (at, k, over) => ep(at, "out", k, 0, over);
+    const xBoth = (at, k, over) => { xOut(at, k, over); xIn(at, k, over); };
+    const kicksTrade = (at) => { xOut(at, "stem_drums", 1); add(at, "in", "eq_low", 0, 1); };
+    const bassTrade = (at) => xBoth(at, "stem_bass", 1);
+    // one voice leaves, then the other arrives: no two singers at once
+    const vocalsTrade = (at, span) => { xOut(at, "stem_vocals", span / 2); xIn(at + span / 2, "stem_vocals", span / 2); };
+    let inStart = 0, total = L, dipless = false;
+    const stemMix = () => {
+      dipless = true;
+      inStems([0, 0, 0, 0]);
+      add(0, "in", "eq_low", -1);
+      add(0, "x", "crossfader", 0.5);
+      add(L, "x", "crossfader", 1);
+    };
     switch (style) {
       case "blend":
         add(0, "x", "crossfader", 1, L);
@@ -107,74 +139,61 @@
         add(4, "x", "crossfader", 1, 0);
         break;
       case "vocal_swap":
-        inStems([0, 1, 0, 1]); // incoming instrumental, no bass yet
-        add(0, "x", "crossfader", 0.5, q);
-        add(h, "out", "stem_bass", 0, 1);
-        add(h, "in", "stem_bass", 1, 1);
-        add(h, "out", "stem_vocals", 0, 2);
-        add(h, "in", "stem_vocals", 1, 2);
-        add(h, "out", "stem_melody", 0, q);
-        add(h + q, "out", "stem_drums", 0, q);
-        add(h + q, "x", "crossfader", 1, q);
+        // the next track's instrumental rides in under the current one,
+        // everything low trades at the halfway phrase, then the vocals trade
+        stemMix();
+        xIn(0, "stem_drums", q); xIn(0, "stem_melody", h);
+        kicksTrade(h); bassTrade(h);
+        vocalsTrade(h, e);
+        xOut(h, "stem_melody", h);
         break;
       case "drum_swap":
-        inStems([0, 1, 0, 0]); // incoming drums only
-        add(0, "x", "crossfader", 0.5, 2);
-        add(q, "out", "stem_drums", 0, 1);
-        add(h, "out", "stem_bass", 0, 1);
-        add(h, "in", "stem_bass", 1, 1);
-        add(h, "in", "stem_melody", 1, q);
-        add(h, "out", "stem_melody", 0, q);
-        add(h + q, "out", "stem_vocals", 0, q);
-        add(h + q, "in", "stem_vocals", 1, q);
-        add(L - 2, "x", "crossfader", 1, 2);
+        // the drums trade after one bar, then the bass, melody and vocals follow
+        stemMix();
+        xIn(0, "stem_drums", 4); kicksTrade(4);
+        bassTrade(q);
+        xBoth(h, "stem_melody", q);
+        vocalsTrade(h + q, q);
         break;
       case "acapella_out":
-        inStems([0, 1, 1, 1]); // incoming instrumental
-        add(0, "x", "crossfader", 0.5, 4);
-        add(0, "out", "stem_drums", 0, q);
-        add(0, "out", "stem_bass", 0, 1);
-        add(0, "out", "stem_melody", 0, q);
-        add(h + q, "out", "stem_vocals", 0, q);
-        add(L - 4, "in", "stem_vocals", 1, 4);
-        add(L - 2, "x", "crossfader", 1, 2);
+        // the current vocals end up alone over the next track's instrumental
+        stemMix();
+        xIn(0, "stem_drums", q); xIn(0, "stem_melody", h); xOut(0, "stem_melody", h);
+        kicksTrade(q); bassTrade(h);
+        xOut(L - q, "stem_vocals", q / 2); xIn(L - q / 2, "stem_vocals", q / 2);
         break;
       case "stem_stack":
-        inStems([0, 1, 0, 0]);
-        add(0, "x", "crossfader", 0.5, 4);
-        add(q, "out", "stem_bass", 0, 1);
-        add(q, "in", "stem_bass", 1, 1);
-        add(h, "out", "stem_melody", 0, q);
-        add(h, "in", "stem_melody", 1, q);
-        add(h + q, "out", "stem_drums", 0, q);
-        add(h + q, "out", "stem_vocals", 0, q);
-        add(h + q, "in", "stem_vocals", 1, q);
-        add(L - 2, "x", "crossfader", 1, 2);
+        // one stem at a time: hats and snare, then the kick, bass, melody, vocals
+        stemMix();
+        xIn(0, "stem_drums", q); kicksTrade(q);
+        bassTrade(h);
+        xBoth(h, "stem_melody", q);
+        vocalsTrade(h + q, q);
         break;
       case "stem_fade":
-        inStems([0, 0, 0, 0]);
-        add(0, "x", "crossfader", 0.5, 2);
-        add(0, "in", "stem_drums", 1, h);
-        add(0, "out", "stem_drums", 0, h);
-        add(h, "out", "stem_bass", 0, 1);
-        add(h, "in", "stem_bass", 1, 1);
-        add(q, "in", "stem_melody", 1, h);
-        add(q, "out", "stem_melody", 0, h);
-        add(h, "in", "stem_vocals", 1, h);
-        add(h, "out", "stem_vocals", 0, h);
-        add(L - 2, "x", "crossfader", 1, 2);
+        // every stem on its own overlapping schedule: drums first, vocals last.
+        // The outgoing kick holds until the incoming one takes over, so the
+        // groove never thins out halfway
+        stemMix();
+        xIn(0, "stem_drums", h); kicksTrade(h);
+        bassTrade(h);
+        xBoth(q, "stem_melody", h);
+        vocalsTrade(h, h);
         break;
       case "bass_stem_swap":
-        add(0, "in", "stem_bass", 0);
+        // a crossfade where the bass and the kick trade as stems on the half,
+        // so the rest of both tracks keeps its low end
+        inStems([1, 0, 0, 1]);
+        add(0, "in", "eq_low", -1);
+        xIn(0, "stem_drums", h);
         add(0, "x", "crossfader", 0.5, h);
-        add(h, "out", "stem_bass", 0, 1);
-        add(h, "in", "stem_bass", 1, 1);
+        kicksTrade(h); bassTrade(h);
         add(h, "x", "crossfader", 1, h);
         break;
       default:
         throw new Error(`unknown transition ${style}`);
     }
-    return { style, beats: total, inStart, steps: s.sort((a, b) => a.at - b.at) };
+    return { style, beats: total, inStart, dipless, steps: s.sort((a, b) => a.at - b.at) };
   }
 
   // The style that will actually run, given whether stems are usable.
@@ -228,6 +247,17 @@
     // first bar with sound (skip silence)
     let inK = 0;
     while (inK < nBars - 1 && amp[inK] < 0.15 * mAmp) inK++;
+    // with a phrase grid, start the incoming track on a phrase line when one
+    // is close, so its phrases land on the outgoing track's (the mix out
+    // starts on one too): back to the phrase start if the sound begins up to
+    // 2 bars into it (a quiet pickup), or on 1-2 bars to the next one. Never
+    // further: skipping the intro would drop the full track straight in.
+    if (st) {
+      const p0 = ((st.phraseBar % 8) + 8) % 8;
+      const k = p0 + Math.floor((inK - p0) / 8) * 8;
+      if (k >= 0 && inK - k <= 2) inK = k;
+      else if (k + 8 - inK <= 2 && k + 8 < nBars - 16) inK = k + 8;
+    }
     // intro: from there until the bass comes in
     let bassIn = inK;
     while (bassIn < nBars && low[bassIn] < 0.6 * mLow) bassIn++;
@@ -282,7 +312,7 @@
   }
 
   // ctx: { stemsOk, bpmGap (fraction), vocalsOut, vocalsIn, drumsIn, introBars,
-  //        recent: [style ids, newest last] }
+  //        keyClash (keys known and not compatible), recent: [style ids, newest last] }
   // Smart: weights each enabled style by what suits this pair of tracks, and
   // never repeats the last two. Shuffle: a fair draw without the last two.
   function choose(mode, enabled, ctx, rnd = Math.random) {
@@ -309,6 +339,12 @@
       if (clash && (id === "blend" || id === "stem_fade")) x *= 0.3;
       if (longIntro && (id === "drum_swap" || id === "stem_stack" || id === "bass_swap")) x *= 1.8;
       if (!longIntro && (id === "filter" || id === "echo_out")) x *= 1.5;
+      // keys that clash: avoid long melodic overlaps, favour styles that hand
+      // over the melody quickly or get out cleanly
+      if (ctx.keyClash) {
+        if (id === "blend" || id === "stem_fade" || id === "vocal_swap" || id === "acapella_out") x *= 0.2;
+        if (id === "drum_swap" || id === "stem_stack" || id === "echo_out" || id === "filter") x *= 1.8;
+      }
       return x;
     };
     return weighted(pool.map((id) => [id, w(id)]), rnd) || pool[0];
@@ -348,8 +384,19 @@
   // touching a control drops the moves still waiting on it.
   const NEUTRAL = { eq_low: 0, eq_mid: 0, eq_high: 0, filter: 0, stem_vocals: 1, stem_drums: 1, stem_bass: 1, stem_melody: 1 };
   const PLAY_AHEAD_MS = 40;
+
+  // Gain-knob setting (dB/12, the GAIN knob's scale) that makes the incoming
+  // track as loud as the outgoing one, from their integrated loudness (LUFS).
+  // null when either loudness is unknown.
+  function matchGain(outLufs, outGain, inLufs) {
+    if (!Number.isFinite(outLufs) || !Number.isFinite(inLufs) || outLufs <= -60 || inLufs <= -60) return null;
+    const db = (outGain || 0) * 12 + (outLufs - inLufs);
+    return Math.max(-1, Math.min(1, Math.round((db / 12) * 1000) / 1000));
+  }
+  const lufsOf = (d) => d && d.structure && d.structure.loudness ? d.structure.loudness.lufs : null;
+
   class Timeline {
-    constructor(eng) { this.eng = eng; this.steps = []; this.active = null; }
+    constructor(eng) { this.eng = eng; this.steps = []; this.active = null; this.autoGain = {}; }
     get busy() { return !!this.active; }
     clear() { this.steps = []; this.active = null; }
     // the DJ moved a control by hand
@@ -372,7 +419,17 @@
       if (opts.cue != null && !inc.v.play) inc.seek(opts.cue);
       for (const [k, v] of Object.entries(NEUTRAL)) E.setRaw(inN, k, v);
       if (inc.v.volume < 0.05) E.setRaw(inN, "volume", out.v.volume || 1);
+      // level-match the incoming track to the outgoing one, unless the DJ has
+      // set its gain by hand (anything other than flat or what we set last)
+      const g = matchGain(lufsOf(out), out.v.gain, lufsOf(inc));
+      const mine = this.autoGain[inN];
+      if (g != null && (Math.abs(inc.v.gain) < 1e-3 || (mine != null && Math.abs(inc.v.gain - mine) < 1e-3))) {
+        E.setRaw(inN, "gain", g); this.autoGain[inN] = g;
+      }
       E.setRaw(inN, "sync", 1);
+      // stem mixes: both decks at full in the middle of the crossfader, so the
+      // outgoing track doesn't dip when the mix starts (crossfader still at its side here)
+      if (p.dipless) E.setRaw(null, "xf_curve", 1);
       const steps = [];
       for (const st of p.steps) {
         const deck = st.who === "out" ? outN : st.who === "in" ? inN : null;
@@ -380,7 +437,7 @@
         if (st.press) { steps.push({ t: at, deck, press: st.press }); continue; }
         const to = st.who === "x" ? xFrom + (xTo - xFrom) * st.to : st.to;
         if (st.at === 0 && !st.over && st.who === "in") { E.setRaw(deck, st.name, to); continue; }
-        steps.push({ t: at, deck, name: st.name, value: to, ms: st.over * beatMs });
+        steps.push({ t: at, deck, name: st.name, value: to, ms: st.over * beatMs, shape: st.shape });
       }
       steps.push({ t: t0 + p.inStart * beatMs, deck: inN, name: "play", value: 1, ms: 0 });
       // tidy up once the outgoing deck is out of the mix
@@ -389,13 +446,18 @@
         if (out.v.loop_on) out.loopOff();
         E.setRaw(outN, "play", 0);
         for (const [k, v] of Object.entries(NEUTRAL)) E.setRaw(outN, k, v);
-        for (const k of STEMS) if (inc.v[k] < 1) E.fade(inN, k, 1, beatMs * 2, 0);
+        for (const k of STEMS) if (inc.v[k] < 1) E.fade(inN, k, 1, beatMs * 4, 0, "ep");
+        if (inc.v.eq_low < 0) E.fade(inN, "eq_low", 0, beatMs, 0);
+        if (E.g.xf_curve) E.setRaw(null, "xf_curve", 0); // crossfader is on the incoming side by now
         E.setRaw(inN, "sync", 0); // keep the tempo; don't follow the next track loaded on the other deck
+        // auto mix: ease the new track back to its own tempo over 16 bars,
+        // now it plays alone, so the set doesn't stay stuck at the first track's tempo
+        if (opts.glide && Math.abs(inc.v.rate * inc.v.rate_range) > 0.002) E.fade(inN, "rate", 0, beatMs * 64, 0);
         this.active = null;
         opts.done && opts.done(real);
       } });
       this.steps = steps.sort((a, b) => a.t - b.t);
-      this.active = { out: outN, in: inN, style: real, asked: style, bars, startsAt: t0, endsAt: end, fellBack: real !== style };
+      this.active = { out: outN, in: inN, style: real, asked: style, bars: STYLES[real].stems ? Math.max(bars, STEM_MIN_BEATS / 4) : bars, startsAt: t0, endsAt: end, fellBack: real !== style };
       return this.active;
     }
     tick(now = performance.now()) {
@@ -411,7 +473,7 @@
         if (s.sent) continue;
         if (s.fn) s.fn();
         else if (s.press) { E.press(s.deck, s.press, true); E.press(s.deck, s.press, false); }
-        else if (s.ms > 0) E.fade(s.deck, s.name, s.value, s.ms, 0);
+        else if (s.ms > 0) E.fade(s.deck, s.name, s.value, s.ms, 0, s.shape);
         else { E.cancelFade(s.deck, s.name); E.setRaw(s.deck, s.name, s.value); }
       }
     }
@@ -566,7 +628,12 @@
       const stemsOk = !!(o.v.stems_ready && i.v.stems_ready && stemsAllowed(o.track) && stemsAllowed(i.track));
       const po = this.pointsFor(o), pi = this.pointsFor(i);
       let bars = over?.bars || this.bars || (po ? po.bars : 16);
-      if (pi && !this.bars && !over?.bars && pi.introBars >= 8) bars = Math.min(bars, fitBars(pi.introBars)) || bars;
+      if (pi && !this.bars && !over?.bars) {
+        // fit the next track's intro; one that starts straight in with the
+        // full track can't sit under the current one for long
+        if (pi.introBars >= 8) bars = Math.min(bars, fitBars(pi.introBars)) || bars;
+        else bars = Math.min(bars, stemsOk ? 16 : 8);
+      }
       // not enough track left for that: shorten it, or make it a quick one
       const leftBeats = ((o.v.duration - o.pos / o.sr) * (o.v.file_bpm || 120)) / 60 + 1; // mix points already end on the last bar with sound
       let style = over?.style;
@@ -575,6 +642,8 @@
         bars = fit || 4;
         if (!fit && !style) style = "echo_out";
       }
+      // stem transitions need 8 bars to sound like a mix, not a mute button
+      const stemRoom = stemsOk && bars >= 8;
       if (!style) {
         if (this.mode === "fixed") style = this.fixed;
         else {
@@ -583,8 +652,10 @@
           const winSec = (bars * 4 * 60) / (o.v.file_bpm || 120);
           const sp = (d, k) => d.stemPeaks ? d.stemPeaks[k] : null;
           const pps = (d) => d.peaks ? d.peaks.pps : 150;
+          const ko = o.heardKey ? o.heardKey() : o.keyName, ki = i.heardKey ? i.heardKey() : i.keyName;
           style = choose(this.mode, this.enabled, {
-            stemsOk,
+            stemsOk: stemRoom,
+            keyClash: !!(ko && ki && /^\d{1,2}[AB]$/i.test(ko) && /^\d{1,2}[AB]$/i.test(ki) && !camelotOk(ko, ki)),
             bpmGap: gapRaw,
             vocalsOut: po ? presence(sp(o, 0), pps(o), po.outAt, po.outAt + winSec) : null,
             vocalsIn: pi ? presence(sp(i, 0), pps(i), pi.inAt, pi.inAt + winSec) : null,
@@ -593,6 +664,8 @@
           });
         }
       }
+      // a fixed or asked-for stem style with too little room: its fallback
+      if (!stemRoom && STYLES[style] && STYLES[style].stems && stemsOk) style = STYLES[style].fallback;
       return { style, bars: BAR_CHOICES.includes(bars) ? bars : 16 };
     }
 
@@ -631,7 +704,7 @@
       const cue = this.cueFor(i);
       this.used.add(i.path);
       const a = this.tl.start(outN, inN, style, bars, delayMs, {
-        cue,
+        cue, glide: true,
         done: (real) => { this.recent.push(real); this.recent = this.recent.slice(-8); },
       });
       const lbl = STYLES[a.style].label;
@@ -663,5 +736,5 @@
     }
   }
 
-  return { STYLES, STYLE_IDS, BAR_CHOICES, catalog, stemsAllowed, plan, resolveStyle, mixPoints, presence, choose, pickNext, camelotOk, Timeline, AutoMix };
+  return { STYLES, STYLE_IDS, BAR_CHOICES, catalog, stemsAllowed, plan, resolveStyle, mixPoints, presence, choose, pickNext, camelotOk, matchGain, Timeline, AutoMix };
 });
