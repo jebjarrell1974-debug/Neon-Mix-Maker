@@ -1,0 +1,105 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: spike
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install
+        run: python -m pip install -e '.[test]' playwright
+      - name: Python tests
+        run: python -m pytest -q
+      - name: JavaScript tests
+        run: node --test tests/js/*.test.js
+      - name: Playwright Chromium
+        run: python -m playwright install --with-deps chromium
+      - name: Smoke run (server, real sound devices, DJ screen in Chromium)
+        run: python tests/smoke_app.py --browser --screenshot smoke-${{ matrix.os }}.png
+      - name: Build the macOS app
+        if: runner.os == 'macOS'
+        run: |
+          python -m venv .venv
+          .venv/bin/pip install -q -e .
+          macos/make-app.sh .venv "$RUNNER_TEMP/apps"
+          app="$RUNNER_TEMP/apps/NEON MIX MAKER.app"
+          plutil -lint "$app/Contents/Info.plist"
+          test -x "$app/Contents/MacOS/neonmix"
+          test -s "$app/Contents/Resources/AppIcon.icns"
+          "$app/Contents/MacOS/neonmix" --help
+          grep -q "usage: neonmix-gui" "$HOME/Library/Logs/NEON MIX MAKER.log"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-${{ matrix.os }}
+          path: spike/smoke-*.png
+          if-no-files-found: ignore
+
+  macos-ai:
+    # The optional AI extras (PyTorch with Apple's GPU backend, the structure
+    # analyser, Demucs) are big; this checks they install and import on an
+    # Apple Silicon Mac. Hosted runners have no usable GPU, so the device seen
+    # here is the CPU; on a real Mac it is "mps".
+    name: macOS AI extras install
+    runs-on: macos-latest
+    continue-on-error: true
+    defaults:
+      run:
+        working-directory: spike
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install with the ai extra and Demucs
+        run: python -m pip install -e '.[test,ai]' demucs
+      - name: Check what NEON sees
+        run: |
+          python - <<'PY'
+          import torch
+          from neonmix.gui import stems, structure_ai
+          print("torch", torch.__version__, "mps built:", torch.backends.mps.is_built(), "mps available:", torch.backends.mps.is_available())
+          print("stems:", stems.available(), "device:", stems.device())
+          print("structure analyser:", structure_ai.available())
+          from neonmix.gui import allin1_runner
+          print("natten fallback used:", allin1_runner.install_fallback())
+          import allin1  # noqa: F401  (imports cleanly with the fallback in place)
+          PY
+      - name: Separate stems from a test tone (real Demucs run)
+        run: |
+          python - <<'PY'
+          import numpy as np, soundfile as sf, tempfile, os, time
+          from pathlib import Path
+          from neonmix.gui import stems
+          d = Path(tempfile.mkdtemp())
+          stems.CACHE = d / "cache"
+          sr = 44100; t = np.arange(sr * 8) / sr
+          beat = (np.sin(2 * np.pi * 55 * t) * (np.mod(t, 0.5) < 0.1)) + 0.3 * np.sin(2 * np.pi * 440 * t)
+          track = d / "tone.wav"; sf.write(track, np.stack([beat, beat], 1) * 0.5, sr)
+          t0 = time.time()
+          stems.StemWorker()._run_command(str(track))
+          print("stems:", sorted(p.name for p in stems.stem_dir(str(track)).iterdir()), f"in {time.time() - t0:.0f}s on", stems.device())
+          assert stems.stem_files(str(track))
+          PY

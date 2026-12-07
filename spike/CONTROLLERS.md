@@ -18,9 +18,10 @@ Open it with **CONTROLLER** in the top bar.
 | Import a Mixxx mapping | The few hundred controllers Mixxx has XML mappings for | Pick the `.midi.xml` you already have |
 
 Nearly every controller sold since about 2012 is USB class-compliant MIDI, so
-Linux sees it with no driver. HID-only ones (Traktor S2/S4 MK3, some older
-units in HID mode) work through WebHID once the udev rule in
-`linux/60-neonmixmaker-controllers.rules` is installed.
+Linux and macOS see it with no driver. HID-only ones (Traktor S2/S4 MK3, some
+older units in HID mode) work through WebHID: on Linux once the udev rule in
+`linux/60-neonmixmaker-controllers.rules` is installed, on macOS straight away
+(Chrome asks you to allow the device the first time).
 
 The Mixxx import reads the DJ's own file at run time and keeps only the plain
 "this message drives that control" parts; NEON bundles nothing from Mixxx.

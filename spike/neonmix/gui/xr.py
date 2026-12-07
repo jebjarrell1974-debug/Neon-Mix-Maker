@@ -33,6 +33,7 @@ import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 
+from . import osinfo
 from .server import KEEP_RUNNING_FLAGS, read_token, with_key
 
 PANELS_BY_SLOT = {"left": "library", "centre": "decks", "right": "ai", "strip": "hud"}
@@ -117,11 +118,10 @@ def hypr_exec(rule: str, argv: list[str]) -> None:
 
 
 def browser() -> str:
-    for name in ("chromium", "google-chrome-stable", "google-chrome", "brave", "brave-browser"):
-        exe = shutil.which(name)
-        if exe:
-            return exe
-    raise SystemExit("No Chromium-family browser found (chromium, chrome or brave).")
+    exe = osinfo.find_browser()
+    if not exe:
+        raise SystemExit("No Chromium-family browser found (chromium, chrome, brave or edge).")
+    return exe
 
 
 def profile_dir(panel: str) -> Path:
@@ -252,6 +252,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--audio", choices=["keep", "glasses"], default="keep",
                     help="keep: sound stays where it was (default); glasses: let it move to the glasses")
     args = ap.parse_args(argv)
+    if osinfo.is_mac():
+        raise SystemExit("neonmix-xr drives the VITURE XR desktop on Linux (Hyprland). On macOS, run neonmix-gui and "
+                         "drag its window onto the glasses' screen.")
     return on(args) if args.action == "on" else off(args)
 
 

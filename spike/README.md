@@ -29,8 +29,9 @@ control is also on screen, made for a touchscreen and a mouse.
   loudness (LUFS), an energy rating from 1 to 10 (NEON's own estimate from
   loudness, how busy the track is and its tempo) and a waveform preview.
 - **The music browser** shows your LIBRARIES (directories you added), this
-  session's HISTORY, and a Linux directory tree to BROWSE: `~`, `~/Music`, `/`
-  and mounted drives under `/run/media`, `/media` and `/mnt`. Pick a directory to
+  session's HISTORY, and a directory tree to BROWSE: `~`, `~/Music`, `/`
+  and mounted drives (`/run/media`, `/media` and `/mnt` on Linux, `/Volumes`
+  on macOS). Pick a directory to
   list its tracks, search to look in every folder below it, and tap
   **+ ADD AS LIBRARY** to keep it. Tap a row to select it; tap **A** or **B** on
   the row, double-tap the row, or (mouse) drag it onto a deck to load it. BPMs
@@ -116,6 +117,46 @@ It opens a Chromium (or Chrome/Brave) app window on http://127.0.0.1:8800/. If
 the browser blocks sound until you touch the screen, the top bar shows
 **TAP TO START AUDIO**. `--lan` serves it to other devices on your network (no
 password, so only on a network you trust). `--auto` starts with AI AUTO on.
+
+## Run it on macOS
+
+Same code, same steps. You need Python 3.11 or newer (`brew install python`, or
+the python.org installer) and Google Chrome, Chromium, Brave or Edge.
+
+```sh
+cd spike
+python3 -m venv .venv
+.venv/bin/pip install -e '.[test,ai]' demucs   # leave out ,ai and demucs for the player alone
+.venv/bin/neonmix-gui
+macos/make-app.sh                              # optional: NEON MIX MAKER.app in ~/Applications
+```
+
+On macOS PyTorch's normal build already uses the Apple Silicon GPU (Metal), so
+there's no extra index URL. Stem separation runs Demucs on that GPU; if a
+PyTorch version is missing an op it needs, NEON redoes the track on the CPU and
+stays on the CPU for the session (`NEON_STEMS_DEVICE=cpu` forces it). Intel Macs
+use the CPU. Separation runs in the background QoS class (`taskpolicy -b`), the
+macOS version of Linux's idle priority, so it never takes time from the audio.
+
+Differences from Linux:
+
+- **Sound cards.** Core Audio shows every output a controller has, so there is
+  no "make 4-output" step: pick the controller as the output device in
+  CONTROLLER, then the controller mode. If it still plays stereo only, set its
+  output format to 4 channels in Audio MIDI Setup.
+- **Controllers.** USB MIDI controllers need no driver. HID-only ones work
+  through WebHID with no udev rule; Chrome asks you to allow the device once.
+- **The app.** `macos/make-app.sh` builds a launcher you can keep in the Dock. It
+  starts NEON in the background and opens the DJ screen; opening it again opens
+  another window. Apps started from Finder don't see your shell's exports, so put
+  `ANTHROPIC_API_KEY=...` in `~/.config/neonmixmaker/env`. Logs go to
+  `~/Library/Logs/NEON MIX MAKER.log`. To stop NEON's server, run
+  `pkill -f neonmix-gui`.
+- **Not on macOS:** `neonmix-xr` (it drives the Linux XR desktop). Drag the DJ
+  window onto the glasses' screen instead.
+- **Signing.** The launcher isn't code-signed or notarized yet (that needs an
+  Apple Developer account). Built on your own Mac it opens normally; a copy
+  downloaded from elsewhere needs right-click, Open the first time.
 
 ## Touch and mouse
 
