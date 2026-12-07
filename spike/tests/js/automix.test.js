@@ -172,11 +172,17 @@ test("timeline: a vocal swap runs its moves on the beat and tidies up", () => {
     assert.equal(E.decks[2].v.stem_bass, 0);
     tl.tick(now);
     assert.ok(E.log.some((x) => x[0] === "set" && x[1] === 2 && x[2] === "play" && x[3] === 1), "incoming starts on beat 0");
-    assert.ok(E.log.some((x) => x[0] === "fade" && x[1] == null && x[2] === "crossfader" && x[3] === 0), "crossfader to centre");
+    // dipless: both decks at full in the middle, the stems do the fading
+    assert.equal(E.g.xf_curve, 1);
+    assert.ok(E.log.some((x) => x[0] === "set" && x[1] == null && x[2] === "crossfader" && x[3] === 0), "crossfader to centre");
+    assert.equal(E.decks[2].v.stem_drums, 0, "incoming stems start silent");
     now += 16 * 500; tl.tick(now); // halfway: 16 beats at 120 BPM
     assert.ok(E.log.some((x) => x[0] === "fade" && x[1] === 1 && x[2] === "stem_vocals" && x[3] === 0));
+    assert.ok(!E.log.some((x) => x[0] === "fade" && x[1] === 2 && x[2] === "stem_vocals"), "incoming vocals wait for the outgoing ones to leave");
+    now += 2 * 500; tl.tick(now);
     assert.ok(E.log.some((x) => x[0] === "fade" && x[1] === 2 && x[2] === "stem_vocals" && x[3] === 1));
-    now += 17 * 500; tl.tick(now); // past the end
+    now += 15 * 500; tl.tick(now); // past the end
+    assert.equal(E.g.xf_curve, 0, "crossfader curve restored");
     assert.equal(done, "vocal_swap");
     assert.equal(E.decks[1].v.play, 0);
     assert.equal(E.decks[1].v.stem_vocals, 1, "outgoing deck reset for its next track");
@@ -246,4 +252,118 @@ test("auto mix: queue order, next jumps the line, clear", () => {
   assert.equal(am.nextTrack(1).path, "/c");
   am.command({ op: "clear_queue" });
   assert.equal(am.queue.length, 0);
+});
+
+// Levels over a plan, beat by beat (linear between steps is enough to see
+// what overlaps). Returns fn(who, name, beat) -> value.
+function levels(p, start) {
+  return (who, name, t) => {
+    let v = start[`${who}:${name}`] ?? (name.startsWith("stem_") ? 1 : 0);
+    for (const s of p.steps) {
+      if (s.press || s.who !== who || s.name !== name || s.at > t) continue;
+      const from = v;
+      v = s.over && t < s.at + s.over ? from + (s.to - from) * ((t - s.at) / s.over) : s.to;
+    }
+    return v;
+  };
+}
+
+test("stem plans sound like a DJ did them: no slams, one kick, one singer", () => {
+  for (const id of A.STYLE_IDS.filter((x) => A.STYLES[x].stems)) {
+    for (const bars of [8, 16, 32]) {
+      const p = A.plan(id, bars * 4), L = p.beats;
+      const lv = levels(p, {});
+      const t0 = p.steps.filter((s) => s.at === 0 && s.who === "in" && !s.over && s.name.startsWith("stem_"));
+      if (p.dipless) {
+        assert.ok(t0.every((s) => s.to === 0), `${id}: incoming stems start silent`);
+        assert.ok(p.steps.filter((s) => s.who === "x").every((s) => !s.over), `${id}: dipless crossfader moves are instant`);
+      }
+      for (let t = 0; t <= L; t += 0.25) {
+        const xin = p.dipless ? (t < L ? 1 : 1) : Math.min(1, 2 * lv("x", "crossfader", t));
+        const xout = p.dipless ? (t < L ? 1 : 0) : Math.min(1, 2 - 2 * lv("x", "crossfader", t));
+        const vOut = lv("out", "stem_vocals", t) * xout, vIn = lv("in", "stem_vocals", t) * xin;
+        if (A.STYLES[id].label !== "Clean bass swap") assert.ok(!(vOut > 0.05 && vIn > 0.05), `${id} ${bars}: two vocals at beat ${t}`);
+        // a kick on both decks: outgoing drums up and incoming drums up with their low end
+        const kOut = lv("out", "stem_drums", t) * xout, kIn = lv("in", "stem_drums", t) * xin * (lv("in", "eq_low", t) > -0.5 ? 1 : 0);
+        assert.ok(!(kOut > 0.05 && kIn > 0.05) || p.steps.some((s) => s.name === "eq_low" && s.who === "in" && s.over === 1 && t >= s.at && t <= s.at + 1),
+          `${id} ${bars}: two kicks at beat ${t}`);
+        const bOut = lv("out", "stem_bass", t), bIn = lv("in", "stem_bass", t);
+        assert.ok(!(bOut > 0.05 && bIn > 0.05) || p.steps.some((s) => s.name === "stem_bass" && s.over === 1 && t >= s.at && t <= s.at + 1), `${id} ${bars}: two basslines at beat ${t}`);
+      }
+      // nothing but the kick and bass trades is faster than a bar
+      for (const s of p.steps) if (s.over && s.name.startsWith("stem_") && s.name !== "stem_bass" && !(s.name === "stem_drums" && s.who === "out" && s.over === 1)) {
+        assert.ok(s.over >= 2, `${id} ${bars}: ${s.who} ${s.name} fades in ${s.over} beats`);
+      }
+      assert.ok(p.steps.filter((s) => s.name?.startsWith("stem_") && s.over).every((s) => s.shape === "ep"), `${id}: stem fades are equal-power`);
+      assert.ok(L >= 32, `${id}: at least 8 bars`);
+    }
+  }
+});
+
+test("loudness match: the incoming track plays as loud as the outgoing one", () => {
+  assert.equal(A.matchGain(-8, 0, -12), 0.333);      // quieter track turned up 4 dB
+  assert.equal(A.matchGain(-10, 0.25, -7), 0);          // outgoing already +3: incoming -3 +3 = 0
+  assert.equal(A.matchGain(-6, 0, -30), 1);             // capped at the knob's +12 dB
+  assert.equal(A.matchGain(null, 0, -9), null);
+  assert.equal(A.matchGain(-70, 0, -9), null);           // silence isn't a loudness
+});
+
+test("timeline: matches loudness unless the DJ set the gain, and leaves the curve alone for EQ styles", () => {
+  const E = fakeEngine();
+  E.decks[1].v.play = 1; E.decks[1].v.gain = 0; E.decks[2].v.gain = 0;
+  E.decks[1].structure = { loudness: { lufs: -8 } }; E.decks[2].structure = { loudness: { lufs: -11 } };
+  const tl = new A.Timeline(E);
+  tl.start(1, 2, "bass_swap", 16, 0);
+  assert.equal(E.decks[2].v.gain, 0.25);
+  assert.ok(!E.g.xf_curve);
+  // the DJ turns it down by hand: next time it stays
+  tl.clear(); E.decks[2].v.gain = -0.1;
+  tl.start(1, 2, "bass_swap", 16, 0);
+  assert.equal(E.decks[2].v.gain, -0.1);
+});
+
+test("timeline: auto mix eases the new track back to its own tempo once it's alone", () => {
+  const E = fakeEngine();
+  E.decks[1].v.play = 1; E.decks[2].v.rate = 0.5; E.decks[2].v.rate_range = 0.08;
+  const tl = new A.Timeline(E);
+  const realNow = performance.now; let now = 1000; performance.now = () => now;
+  try {
+    tl.start(1, 2, "blend", 8, 0, { glide: true });
+    now += 40 * 500; tl.tick(now);
+    assert.ok(E.log.some((x) => x[0] === "fade" && x[1] === 2 && x[2] === "rate" && x[3] === 0 && x[4] === 64 * 500));
+  } finally { performance.now = realNow; }
+});
+
+test("pick: no stem transition squeezed into fewer than 8 bars; clashing keys avoid long melodic blends", () => {
+  const E = fakeEngine();
+  E.decks[1].v.play = 1;
+  E.decks[1].v.stems_ready = 1; E.decks[2].v.stems_ready = 1;
+  const am = new A.AutoMix(E);
+  am.mode = "fixed"; am.fixed = "stem_fade"; am.bars = 4;
+  assert.equal(am.pick(1, 2).style, "blend");
+  am.bars = 8;
+  assert.equal(am.pick(1, 2).style, "stem_fade");
+  const n = { clash: {}, ok: {} };
+  for (const [k, clash] of [["clash", true], ["ok", false]]) {
+    const r = rng(3);
+    for (let i = 0; i < 400; i++) { const id = A.choose("smart", null, { stemsOk: true, keyClash: clash, introBars: 16 }, r); n[k][id] = (n[k][id] || 0) + 1; }
+  }
+  assert.ok((n.clash.stem_fade || 0) < (n.ok.stem_fade || 0) / 2);
+  assert.ok((n.clash.drum_swap || 0) > (n.ok.drum_swap || 0));
+});
+
+test("mix points: with a phrase grid the next track starts on a phrase line", () => {
+  // sound from bar 3, phrases on bars 2, 10, ...: back to bar 2 (a 1-bar pickup)
+  const t = track({ silent: 3 });
+  const st = { sections: [{ type: "intro", bar: 0, bars: 19 }, { type: "outro", bar: 114, bars: 16 }], barSec: 2, downbeat: 0, phraseBar: 2, source: "neon" };
+  assert.equal(A.mixPoints(Object.assign({}, t, { structure: st })).inAt, 4);
+  // sound from bar 9: one bar before the next phrase, so on to bar 10
+  const t2 = track({ silent: 9 });
+  assert.equal(A.mixPoints(Object.assign({}, t2, { structure: st })).inAt, 20);
+  // sound from bar 6, mid-phrase: start there rather than skip into the track
+  const t3 = track({ silent: 6 });
+  assert.equal(A.mixPoints(Object.assign({}, t3, { structure: st })).inAt, 12);
+  // the phrase grid starts a bar after the sound: don't skip the intro for it
+  const t4 = track({ silent: 0 });
+  assert.equal(A.mixPoints(Object.assign({}, t4, { structure: Object.assign({}, st, { phraseBar: 7 }) })).inAt, 0);
 });

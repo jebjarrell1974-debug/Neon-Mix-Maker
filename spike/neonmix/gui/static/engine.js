@@ -671,7 +671,7 @@ class Engine {
   constructor() {
     this.ctx = null;
     this.decks = { 1: new Deck(this, 1), 2: new Deck(this, 2) };
-    this.g = { crossfader: 0, master_gain: 0, head_mix: 0, head_gain: 0, vu_left: 0, vu_right: 0, fx1_mix: 0.5, fx1_meta: 0.5, fx2_mix: 0.5, fx2_meta: 0.5, fx1_type: 0, fx2_type: 1, recording: 0, rec_secs: 0, limit_db: 0 };
+    this.g = { crossfader: 0, master_gain: 0, head_mix: 0, head_gain: 0, vu_left: 0, vu_right: 0, fx1_mix: 0.5, fx1_meta: 0.5, fx2_mix: 0.5, fx2_meta: 0.5, fx1_type: 0, fx2_type: 1, recording: 0, rec_secs: 0, limit_db: 0, xf_curve: 0 };
     this.held = { 1: false, 2: false };
     this.fades = new Map();
     this.selected = null; // {path, artist, title}
@@ -737,8 +737,12 @@ class Engine {
   applyGlobal() {
     if (!this.master) return;
     const t = this.ctx.currentTime, k = 0.012, x = (this.g.crossfader + 1) / 2;
-    this.decks[1].xf.gain.setTargetAtTime(Math.cos(x * Math.PI / 2), t, k);
-    this.decks[2].xf.gain.setTargetAtTime(Math.sin(x * Math.PI / 2), t, k);
+    // xf_curve 0: smooth equal-power fade. 1: dipless, both decks at full in
+    // the middle (auto mix uses it for stem transitions, where the stem levels
+    // do the fading). Both curves agree at the ends, so switching there is silent.
+    const [g1, g2] = this.g.xf_curve ? [Math.min(1, 2 - 2 * x), Math.min(1, 2 * x)] : [Math.cos(x * Math.PI / 2), Math.sin(x * Math.PI / 2)];
+    this.decks[1].xf.gain.setTargetAtTime(g1, t, k);
+    this.decks[2].xf.gain.setTargetAtTime(g2, t, k);
     this.master.gain.setTargetAtTime(dB(this.g.master_gain * 12), t, k);
     this.fx.forEach((f, i) => {
       const u = i + 1, type = this.g[`fx${u}_type`] | 0, mix = this.g[`fx${u}_mix`], amt = this.g[`fx${u}_meta`];
@@ -874,22 +878,25 @@ class Engine {
   touch(deck, down) { this.held[deck] = down; this.decks[deck]?.touch(down); }
   jog(deck, ticks) { this.decks[deck]?.jog(ticks); }
 
-  fade(deck, name, target, ms, delay) {
+  // shape "ep": equal-power (sine) curve, for levels crossfading between two
+  // tracks, so the sum stays even instead of dipping or bunching up at the end.
+  fade(deck, name, target, ms, delay, shape) {
     this.cancelFade(deck, name);
     const key = `${deck}:${name}`;
     const startAt = performance.now() + (delay || 0);
-    const job = { deck, name, target, ms, startAt, from: null };
+    const job = { deck, name, target, ms, startAt, from: null, shape: shape || null };
     this.fades.set(key, job);
   }
   prepareStems(deck) { this.decks[deck]?.checkStems(true); }
   cancelFade(deck, name) { this.fades.delete(`${deck}:${name}`); }
-  panic() { this.fades.clear(); if (this.automix) { this.automix.tl.clear(); this.automix.on = false; } }
+  panic() { this.fades.clear(); if (this.automix) { this.automix.tl.clear(); this.automix.on = false; } if (this.g.xf_curve) this.setRaw(null, "xf_curve", 0); }
   runFades() {
     const now = performance.now();
     for (const [key, f] of this.fades) {
       if (now < f.startAt) continue;
       if (f.from == null) f.from = this.read(f.deck, f.name);
-      const p = f.ms > 0 ? Math.min(1, (now - f.startAt) / f.ms) : 1;
+      let p = f.ms > 0 ? Math.min(1, (now - f.startAt) / f.ms) : 1;
+      if (f.shape === "ep") p = f.target >= f.from ? Math.sin(p * Math.PI / 2) : 1 - Math.cos(p * Math.PI / 2);
       const isSwitch = ["play", "sync", "kill_low", "kill_mid", "kill_high", "fx1", "fx2", "pfl"].includes(f.name);
       this.setRaw(f.deck, f.name, isSwitch ? (p >= 1 ? f.target : f.from) : f.from + (f.target - f.from) * p);
       if (p >= 1) this.fades.delete(key);
@@ -954,8 +961,11 @@ class Engine {
       let dd = inPhrase(o, oPos) - inPhrase(d, d.pos);
       const P = span(d);
       if (dd > P / 2) dd -= P; if (dd <= -P / 2) dd += P;
-      if (d.pos + dd * d.beatFrames < 0) dd += P;
-      diff = dd;
+      // can't go back before the track starts: going forward a whole phrase
+      // instead would skip the intro and drop the full track in, so then
+      // just line up the beat (unless it's only a couple of bars)
+      if (d.pos + dd * d.beatFrames < 0) dd = dd + P <= 8 ? dd + P : null;
+      if (dd != null) diff = dd;
     }
     // a stopped deck spins up over ~250 frames (the worklet's start ramp); start that far ahead
     const spinUp = d.v.play && Math.abs(d.rateNow || 0) < 0.5 ? 250 * d.tempo() : 0;
