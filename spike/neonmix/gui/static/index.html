@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<title>NEON MIX MAKER</title>
+<link rel="stylesheet" href="/static/app.css">
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+</head>
+<body>
+<div class="atmos" aria-hidden="true"></div>
+
+<header class="top" id="top">
+  <div class="brand"><span class="mark">◢◤</span> NEON<span class="slash">//</span>MIX&nbsp;MAKER</div>
+  <div class="top-mid">
+    <span class="link" id="link"><i></i><b>LINK</b></span>
+    <div class="mvu" title="Master level"><i id="mvu-l"></i><i id="mvu-r"></i></div>
+    <label class="tgl" title="When on, the AI acts without asking first">
+      <input type="checkbox" id="auto"><span>AI AUTO</span>
+    </label>
+    <button class="hud rec" id="rec" title="Record the mix to a WAV file">● REC</button>
+    <button class="hud" id="lib-toggle" title="Show or hide the library">LIBRARY</button>
+    <button class="hud audio" id="audio" hidden title="Browsers only start sound after a tap">TAP TO START AUDIO</button>
+  </div>
+  <button class="panic" id="panic" title="Cancel every AI move now">PANIC</button>
+</header>
+
+<main class="stage" id="stage">
+  <section class="deck" data-deck="1"></section>
+  <section class="mixer" id="mixer"></section>
+  <section class="deck" data-deck="2"></section>
+</main>
+
+<section class="bottom" id="bottom">
+  <div class="library" id="library"></div>
+  <div class="ai" id="ai">
+    <div class="ai-head"><span class="kicker">NEON // AI CO-PILOT</span><span class="busy" id="busy">THINKING</span>
+      <button class="hud sm" id="reset" title="Start a fresh conversation">NEW</button></div>
+    <div class="chat" id="chat"></div>
+    <div class="automix" id="automix"></div>
+    <div class="chips" id="chips">
+      <button data-say="mix into the other deck over 16 bars with a bass swap">MIX ▸ 16 BAR SWAP</button>
+      <button data-say="filter mix into the other deck over 32 bars">FILTER MIX 32</button>
+      <button data-say="start auto mix and shuffle through all the transition styles, using stem transitions whenever both tracks have stems">AUTO MIX ▸ SHUFFLE</button>
+      <button data-say="mix the next one with a vocal swap">NEXT ▸ VOCAL SWAP</button>
+      <button data-say="suggest three tracks from my library that would work next, matching BPM and key">SUGGEST NEXT</button>
+      <button data-say="echo out: quickly low-pass filter and fade out the playing deck over 8 beats">ECHO OUT</button>
+    </div>
+    <form class="prompt" id="prompt">
+      <span class="caret">&gt;</span>
+      <input id="ask" autocomplete="off" placeholder="tell the AI what to do… e.g. mix into deck 2 over 16 bars">
+      <button type="submit">SEND</button>
+    </form>
+  </div>
+</section>
+
+<section class="hudstrip" id="hudstrip" hidden>
+  <div class="hdeck" data-deck="1"><b class="hl">A</b><div class="ht"><span class="t">NO TRACK</span><span class="a"></span></div>
+    <div class="hn"><b class="bpm">--.-</b><span>BPM</span></div><div class="hn"><b class="key">--</b><span>KEY</span></div><div class="hn"><b class="rem">-0:00</b><span>LEFT</span></div></div>
+  <div class="hmid"><b class="clock" id="h-clock">--:--</b><span class="hai" id="h-ai">NEON // AI ready</span></div>
+  <div class="hdeck" data-deck="2"><b class="hl">B</b><div class="ht"><span class="t">NO TRACK</span><span class="a"></span></div>
+    <div class="hn"><b class="bpm">--.-</b><span>BPM</span></div><div class="hn"><b class="key">--</b><span>KEY</span></div><div class="hn"><b class="rem">-0:00</b><span>LEFT</span></div></div>
+</section>
+
+<div class="confirm standby" id="standby" hidden>
+  <div class="card">
+    <div class="kicker">NEON IS OPEN IN ANOTHER WINDOW</div>
+    <p id="standby-text"></p>
+    <div class="row"><button class="yes" id="standby-take">TAKE OVER HERE</button></div>
+  </div>
+</div>
+
+<div class="confirm" id="confirm" hidden>
+  <div class="card">
+    <div class="kicker">THE AI WANTS TO</div>
+    <p id="confirm-text"></p>
+    <div class="row"><button class="yes" id="yes">DO IT</button><button class="no" id="no">CANCEL</button></div>
+  </div>
+</div>
+
+<template id="deck-tpl">
+  <div class="dhead">
+    <div class="dletter"></div>
+    <div class="dtitle"><b class="title">NO TRACK</b><span class="artist">load a track</span></div>
+    <div class="dnums">
+      <div class="bpm"><b>--.-</b><span>BPM</span></div>
+      <div class="key"><b>--</b><span>KEY</span></div>
+    </div>
+  </div>
+  <div class="dtime"><span class="el">0:00.0</span><span class="rem">-0:00.0</span></div>
+  <canvas class="wave"></canvas>
+  <canvas class="overview" height="44"></canvas>
+  <div class="dbody">
+    <div class="dleft">
+      <div class="platter-wrap"><canvas class="platter"></canvas></div>
+      <div class="transport">
+        <button class="btn cue" data-hold="cue">CUE</button>
+        <button class="btn play" data-toggle="play">▶︎❚❚</button>
+        <button class="btn sync" data-toggle="sync" title="Match this deck's tempo and beat to the other deck, easing in">SYNC<small></small></button>
+      </div>
+    </div>
+    <div class="dright">
+      <div class="flags">
+        <button class="flag" data-toggle="keylock" title="Key lock: change speed without changing pitch">KEY LOCK</button>
+        <button class="flag" data-toggle="key_match" title="Shift this track's key (up to 2 semitones) so it fits the other deck's key">KEY MATCH</button>
+        <button class="flag" data-toggle="slip" title="Slip: scratch, loop, roll or hold a cue, and the track carries on underneath; let go and it picks up where it would have been">SLIP</button>
+        <button class="flag" data-toggle="quantize">QNT</button>
+      </div>
+      <div class="pitch">
+        <button class="hud sm bend" data-hold="bend_up">+</button>
+        <div class="fader v pitchf" data-name="rate" data-kind="bipolar" data-invert="1"></div>
+        <button class="hud sm bend" data-hold="bend_down">−</button>
+        <button class="hud sm range" data-range>±8%</button>
+        <div class="ratev">0.00%</div>
+      </div>
+    </div>
+  </div>
+  <div class="pads">
+    <div class="padtabs">
+      <button data-mode="cue" class="on" title="Hot cues">CUES</button>
+      <button data-mode="loop">LOOP</button>
+      <button data-mode="roll" title="Loop rolls, censor, brake, spinback, echo out (hold)">ROLL</button>
+      <button data-mode="jump">JUMP</button>
+      <button data-mode="stem" title="Vocals, drums, bass and melody">STEMS</button>
+      <button data-mode="grid" title="Beat grid: tap tempo, double, half, set the beat, nudge">GRID</button>
+      <button data-shift class="shift" title="Hold or tap, then tap a hot cue to delete it">DEL</button>
+      <button class="hud sm load" data-hold="load" title="Load the track selected in the music browser">LOAD</button>
+    </div>
+    <div class="padgrid"></div>
+    <div class="looprow">
+      <button data-hold="loop_in">IN</button><button data-hold="loop_out">OUT</button>
+      <button data-hold="reloop">RELOOP</button><button data-hold="loop_halve">½</button><button data-hold="loop_double">×2</button>
+    </div>
+  </div>
+</template>
+
+<script src="/static/analysis.js"></script>
+<script src="/static/engine.js"></script>
+<script src="/static/automix.js"></script>
+<script>document.body.dataset.panel = new URLSearchParams(location.search).get("panel") || "all";</script>
+<script src="/static/app.js"></script>
+<script src="/static/midi-core.js"></script>
+<script src="/static/controllers.js"></script>
+</body>
+</html>

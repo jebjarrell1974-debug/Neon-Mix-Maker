@@ -1,0 +1,28 @@
+{
+ "schema": "neon-controller/1",
+ "name": "Reloop Mixon 8 Pro",
+ "vendor": "Reloop",
+ "match": [
+  "Mixon 8",
+  "MIXON8",
+  "Mixon8"
+ ],
+ "decks": 4,
+ "audio": {
+  "outputs": 4,
+  "main": [
+   1,
+   2
+  ],
+  "phones": [
+   3,
+   4
+  ],
+  "note": "Built-in sound card. Check the output count in PipeWire on first plug-in; if it shows more than 4, main is still 1/2 and headphones 3/4."
+ },
+ "source": "Starter profile: Reloop doesn't publish a full MIDI chart for the Mixon 8 Pro, so this one is filled in on the hardware with NEON's setup wizard (about 3 minutes).",
+ "verified": false,
+ "needs_wizard": true,
+ "controls": [],
+ "leds": []
+}

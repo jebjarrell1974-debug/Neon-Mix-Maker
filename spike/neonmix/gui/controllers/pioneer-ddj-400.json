@@ -1,0 +1,1124 @@
+{
+ "schema": "neon-controller/1",
+ "name": "Pioneer DDJ-400",
+ "vendor": "Pioneer DJ",
+ "match": [
+  "DDJ-400"
+ ],
+ "decks": 2,
+ "audio": {
+  "outputs": 4,
+  "main": [
+   1,
+   2
+  ],
+  "phones": [
+   3,
+   4
+  ],
+  "note": "Built-in sound card: master on outputs 1/2, headphones on 3/4. In PipeWire pick the 'Pro Audio' or 'Analog Surround 4.0' profile so all four show up."
+ },
+ "source": "Written for NEON from the DDJ-400's MIDI message numbers (hardware facts), cross-checked against the Mixxx community mapping's numbers. No mapping code copied.",
+ "verified": false,
+ "controls": [
+  {
+   "midi": "90 3F",
+   "do": "shift",
+   "note": "SHIFT (the DDJ-400 also sends its own shifted notes)"
+  },
+  {
+   "midi": "90 0B",
+   "do": "play",
+   "deck": 1
+  },
+  {
+   "midi": "90 0C",
+   "do": "cue",
+   "deck": 1
+  },
+  {
+   "midi": "90 48",
+   "do": "start",
+   "deck": 1,
+   "note": "SHIFT+CUE"
+  },
+  {
+   "midi": "90 58",
+   "do": "sync",
+   "deck": 1
+  },
+  {
+   "midi": "90 60",
+   "do": "keylock",
+   "deck": 1,
+   "note": "SHIFT+SYNC"
+  },
+  {
+   "midi": "90 36",
+   "do": "touch",
+   "deck": 1
+  },
+  {
+   "midi": "90 67",
+   "do": "touch",
+   "deck": 1,
+   "note": "SHIFT+touch"
+  },
+  {
+   "midi": "B0 22",
+   "do": "jog",
+   "deck": 1,
+   "enc": "offset64",
+   "res": 720,
+   "note": "top, vinyl mode on"
+  },
+  {
+   "midi": "B0 23",
+   "do": "jog",
+   "deck": 1,
+   "enc": "offset64",
+   "res": 720,
+   "note": "top, vinyl mode off"
+  },
+  {
+   "midi": "B0 21",
+   "do": "jog",
+   "deck": 1,
+   "enc": "offset64",
+   "res": 720,
+   "note": "side ring: pitch bend"
+  },
+  {
+   "midi": "B0 00",
+   "do": "rate",
+   "deck": 1,
+   "lsb": "B0 20",
+   "invert": true,
+   "note": "TEMPO slider: towards you = faster"
+  },
+  {
+   "midi": "90 10",
+   "do": "loop_in",
+   "deck": 1
+  },
+  {
+   "midi": "90 11",
+   "do": "loop_out",
+   "deck": 1
+  },
+  {
+   "midi": "90 4D",
+   "do": "reloop",
+   "deck": 1
+  },
+  {
+   "midi": "90 51",
+   "do": "loop_halve",
+   "deck": 1,
+   "note": "CUE/LOOP CALL left"
+  },
+  {
+   "midi": "90 53",
+   "do": "loop_double",
+   "deck": 1,
+   "note": "CUE/LOOP CALL right"
+  },
+  {
+   "midi": "90 3E",
+   "do": "jump_back",
+   "deck": 1,
+   "note": "SHIFT+CALL left"
+  },
+  {
+   "midi": "90 3D",
+   "do": "jump_fwd",
+   "deck": 1,
+   "note": "SHIFT+CALL right"
+  },
+  {
+   "midi": "B0 13",
+   "do": "volume",
+   "deck": 1,
+   "lsb": "B0 33"
+  },
+  {
+   "midi": "B0 04",
+   "do": "gain",
+   "deck": 1,
+   "lsb": "B0 24"
+  },
+  {
+   "midi": "B0 07",
+   "do": "eq_high",
+   "deck": 1,
+   "lsb": "B0 27"
+  },
+  {
+   "midi": "B0 0B",
+   "do": "eq_mid",
+   "deck": 1,
+   "lsb": "B0 2B"
+  },
+  {
+   "midi": "B0 0F",
+   "do": "eq_low",
+   "deck": 1,
+   "lsb": "B0 2F"
+  },
+  {
+   "midi": "90 54",
+   "do": "pfl",
+   "deck": 1
+  },
+  {
+   "midi": "90 68",
+   "do": "quantize",
+   "deck": 1,
+   "note": "SHIFT+CUE (headphone)"
+  },
+  {
+   "midi": "97 00",
+   "do": "hotcue_1",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 00",
+   "do": "hotcue_1_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 60",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 0.25,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 20",
+   "do": "beatjump",
+   "deck": 1,
+   "size": -1,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 01",
+   "do": "hotcue_2",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 01",
+   "do": "hotcue_2_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 61",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 0.5,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 21",
+   "do": "beatjump",
+   "deck": 1,
+   "size": 1,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 02",
+   "do": "hotcue_3",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 02",
+   "do": "hotcue_3_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 62",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 1,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 22",
+   "do": "beatjump",
+   "deck": 1,
+   "size": -2,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 03",
+   "do": "hotcue_4",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 03",
+   "do": "hotcue_4_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 63",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 2,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 23",
+   "do": "beatjump",
+   "deck": 1,
+   "size": 2,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 04",
+   "do": "hotcue_5",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 04",
+   "do": "hotcue_5_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 64",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 4,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 24",
+   "do": "beatjump",
+   "deck": 1,
+   "size": -4,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 05",
+   "do": "hotcue_6",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 05",
+   "do": "hotcue_6_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 65",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 8,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 25",
+   "do": "beatjump",
+   "deck": 1,
+   "size": 4,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 06",
+   "do": "hotcue_7",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 06",
+   "do": "hotcue_7_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 66",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 16,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 26",
+   "do": "beatjump",
+   "deck": 1,
+   "size": -8,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 07",
+   "do": "hotcue_8",
+   "deck": 1,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "98 07",
+   "do": "hotcue_8_clear",
+   "deck": 1,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "97 67",
+   "do": "beatloop",
+   "deck": 1,
+   "size": 32,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "97 27",
+   "do": "beatjump",
+   "deck": 1,
+   "size": 8,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "97 30",
+   "do": "ai",
+   "say": "mix into the other deck over 16 bars with a bass swap",
+   "note": "PAD 1, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "97 31",
+   "do": "ai",
+   "say": "filter mix into the other deck over 32 bars",
+   "note": "PAD 2, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "97 32",
+   "do": "ai",
+   "say": "suggest three tracks from my library that would work next, matching BPM and key",
+   "note": "PAD 3, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "97 33",
+   "do": "ai",
+   "say": "echo out: quickly low-pass filter and fade out the playing deck over 8 beats",
+   "note": "PAD 4, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "97 36",
+   "do": "ai_yes",
+   "note": "PAD 7, SAMPLER mode: say yes to the AI"
+  },
+  {
+   "midi": "97 37",
+   "do": "ai_no",
+   "note": "PAD 8, SAMPLER mode: say no to the AI"
+  },
+  {
+   "midi": "98 37",
+   "do": "panic",
+   "note": "SHIFT+PAD 8, SAMPLER mode: PANIC"
+  },
+  {
+   "midi": "91 3F",
+   "do": "shift",
+   "note": "SHIFT (the DDJ-400 also sends its own shifted notes)"
+  },
+  {
+   "midi": "91 0B",
+   "do": "play",
+   "deck": 2
+  },
+  {
+   "midi": "91 0C",
+   "do": "cue",
+   "deck": 2
+  },
+  {
+   "midi": "91 48",
+   "do": "start",
+   "deck": 2,
+   "note": "SHIFT+CUE"
+  },
+  {
+   "midi": "91 58",
+   "do": "sync",
+   "deck": 2
+  },
+  {
+   "midi": "91 60",
+   "do": "keylock",
+   "deck": 2,
+   "note": "SHIFT+SYNC"
+  },
+  {
+   "midi": "91 36",
+   "do": "touch",
+   "deck": 2
+  },
+  {
+   "midi": "91 67",
+   "do": "touch",
+   "deck": 2,
+   "note": "SHIFT+touch"
+  },
+  {
+   "midi": "B1 22",
+   "do": "jog",
+   "deck": 2,
+   "enc": "offset64",
+   "res": 720,
+   "note": "top, vinyl mode on"
+  },
+  {
+   "midi": "B1 23",
+   "do": "jog",
+   "deck": 2,
+   "enc": "offset64",
+   "res": 720,
+   "note": "top, vinyl mode off"
+  },
+  {
+   "midi": "B1 21",
+   "do": "jog",
+   "deck": 2,
+   "enc": "offset64",
+   "res": 720,
+   "note": "side ring: pitch bend"
+  },
+  {
+   "midi": "B1 00",
+   "do": "rate",
+   "deck": 2,
+   "lsb": "B1 20",
+   "invert": true,
+   "note": "TEMPO slider: towards you = faster"
+  },
+  {
+   "midi": "91 10",
+   "do": "loop_in",
+   "deck": 2
+  },
+  {
+   "midi": "91 11",
+   "do": "loop_out",
+   "deck": 2
+  },
+  {
+   "midi": "91 4D",
+   "do": "reloop",
+   "deck": 2
+  },
+  {
+   "midi": "91 51",
+   "do": "loop_halve",
+   "deck": 2,
+   "note": "CUE/LOOP CALL left"
+  },
+  {
+   "midi": "91 53",
+   "do": "loop_double",
+   "deck": 2,
+   "note": "CUE/LOOP CALL right"
+  },
+  {
+   "midi": "91 3E",
+   "do": "jump_back",
+   "deck": 2,
+   "note": "SHIFT+CALL left"
+  },
+  {
+   "midi": "91 3D",
+   "do": "jump_fwd",
+   "deck": 2,
+   "note": "SHIFT+CALL right"
+  },
+  {
+   "midi": "B1 13",
+   "do": "volume",
+   "deck": 2,
+   "lsb": "B1 33"
+  },
+  {
+   "midi": "B1 04",
+   "do": "gain",
+   "deck": 2,
+   "lsb": "B1 24"
+  },
+  {
+   "midi": "B1 07",
+   "do": "eq_high",
+   "deck": 2,
+   "lsb": "B1 27"
+  },
+  {
+   "midi": "B1 0B",
+   "do": "eq_mid",
+   "deck": 2,
+   "lsb": "B1 2B"
+  },
+  {
+   "midi": "B1 0F",
+   "do": "eq_low",
+   "deck": 2,
+   "lsb": "B1 2F"
+  },
+  {
+   "midi": "91 54",
+   "do": "pfl",
+   "deck": 2
+  },
+  {
+   "midi": "91 68",
+   "do": "quantize",
+   "deck": 2,
+   "note": "SHIFT+CUE (headphone)"
+  },
+  {
+   "midi": "99 00",
+   "do": "hotcue_1",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 00",
+   "do": "hotcue_1_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 60",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 0.25,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 20",
+   "do": "beatjump",
+   "deck": 2,
+   "size": -1,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 01",
+   "do": "hotcue_2",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 01",
+   "do": "hotcue_2_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 61",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 0.5,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 21",
+   "do": "beatjump",
+   "deck": 2,
+   "size": 1,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 02",
+   "do": "hotcue_3",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 02",
+   "do": "hotcue_3_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 62",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 1,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 22",
+   "do": "beatjump",
+   "deck": 2,
+   "size": -2,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 03",
+   "do": "hotcue_4",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 03",
+   "do": "hotcue_4_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 63",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 2,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 23",
+   "do": "beatjump",
+   "deck": 2,
+   "size": 2,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 04",
+   "do": "hotcue_5",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 04",
+   "do": "hotcue_5_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 64",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 4,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 24",
+   "do": "beatjump",
+   "deck": 2,
+   "size": -4,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 05",
+   "do": "hotcue_6",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 05",
+   "do": "hotcue_6_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 65",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 8,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 25",
+   "do": "beatjump",
+   "deck": 2,
+   "size": 4,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 06",
+   "do": "hotcue_7",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 06",
+   "do": "hotcue_7_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 66",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 16,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 26",
+   "do": "beatjump",
+   "deck": 2,
+   "size": -8,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 07",
+   "do": "hotcue_8",
+   "deck": 2,
+   "note": "PAD, HOT CUE mode"
+  },
+  {
+   "midi": "9A 07",
+   "do": "hotcue_8_clear",
+   "deck": 2,
+   "note": "SHIFT+PAD, HOT CUE mode"
+  },
+  {
+   "midi": "99 67",
+   "do": "beatloop",
+   "deck": 2,
+   "size": 32,
+   "note": "PAD, BEAT LOOP mode"
+  },
+  {
+   "midi": "99 27",
+   "do": "beatjump",
+   "deck": 2,
+   "size": 8,
+   "note": "PAD, BEAT JUMP mode"
+  },
+  {
+   "midi": "99 30",
+   "do": "ai",
+   "say": "mix into the other deck over 16 bars with a bass swap",
+   "note": "PAD 1, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "99 31",
+   "do": "ai",
+   "say": "filter mix into the other deck over 32 bars",
+   "note": "PAD 2, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "99 32",
+   "do": "ai",
+   "say": "suggest three tracks from my library that would work next, matching BPM and key",
+   "note": "PAD 3, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "99 33",
+   "do": "ai",
+   "say": "echo out: quickly low-pass filter and fade out the playing deck over 8 beats",
+   "note": "PAD 4, SAMPLER mode: AI quick action"
+  },
+  {
+   "midi": "99 36",
+   "do": "ai_yes",
+   "note": "PAD 7, SAMPLER mode: say yes to the AI"
+  },
+  {
+   "midi": "99 37",
+   "do": "ai_no",
+   "note": "PAD 8, SAMPLER mode: say no to the AI"
+  },
+  {
+   "midi": "9A 37",
+   "do": "panic",
+   "note": "SHIFT+PAD 8, SAMPLER mode: PANIC"
+  },
+  {
+   "midi": "B6 17",
+   "do": "filter",
+   "deck": 1,
+   "lsb": "B6 37",
+   "note": "CFX/COLOR knob CH1"
+  },
+  {
+   "midi": "B6 18",
+   "do": "filter",
+   "deck": 2,
+   "lsb": "B6 38",
+   "note": "CFX/COLOR knob CH2"
+  },
+  {
+   "midi": "B6 1F",
+   "do": "crossfader",
+   "lsb": "B6 3F"
+  },
+  {
+   "midi": "B6 0D",
+   "do": "head_gain",
+   "lsb": "B6 2D",
+   "note": "HEADPHONES LEVEL"
+  },
+  {
+   "midi": "B6 40",
+   "do": "browse",
+   "enc": "twos"
+  },
+  {
+   "midi": "96 46",
+   "do": "load",
+   "deck": 1
+  },
+  {
+   "midi": "96 47",
+   "do": "load",
+   "deck": 2
+  },
+  {
+   "midi": "B4 02",
+   "do": "fx1_mix",
+   "note": "BEAT FX LEVEL/DEPTH"
+  },
+  {
+   "midi": "90 47",
+   "deck": 1,
+   "do": "censor",
+   "note": "SHIFT+PLAY: play backwards while held"
+  },
+  {
+   "midi": "91 47",
+   "deck": 2,
+   "do": "censor",
+   "note": "SHIFT+PLAY: play backwards while held"
+  }
+ ],
+ "leds": [
+  {
+   "midi": "90 0B",
+   "deck": 1,
+   "from": "play_lit"
+  },
+  {
+   "midi": "90 0C",
+   "deck": 1,
+   "from": "cue_lit"
+  },
+  {
+   "midi": "90 58",
+   "deck": 1,
+   "from": "sync"
+  },
+  {
+   "midi": "90 54",
+   "deck": 1,
+   "from": "pfl"
+  },
+  {
+   "midi": "90 10",
+   "deck": 1,
+   "from": "loop_on"
+  },
+  {
+   "midi": "90 11",
+   "deck": 1,
+   "from": "loop_on"
+  },
+  {
+   "midi": "97 00",
+   "deck": 1,
+   "from": "hotcue_1_status"
+  },
+  {
+   "midi": "98 00",
+   "deck": 1,
+   "from": "hotcue_1_status"
+  },
+  {
+   "midi": "97 01",
+   "deck": 1,
+   "from": "hotcue_2_status"
+  },
+  {
+   "midi": "98 01",
+   "deck": 1,
+   "from": "hotcue_2_status"
+  },
+  {
+   "midi": "97 02",
+   "deck": 1,
+   "from": "hotcue_3_status"
+  },
+  {
+   "midi": "98 02",
+   "deck": 1,
+   "from": "hotcue_3_status"
+  },
+  {
+   "midi": "97 03",
+   "deck": 1,
+   "from": "hotcue_4_status"
+  },
+  {
+   "midi": "98 03",
+   "deck": 1,
+   "from": "hotcue_4_status"
+  },
+  {
+   "midi": "97 04",
+   "deck": 1,
+   "from": "hotcue_5_status"
+  },
+  {
+   "midi": "98 04",
+   "deck": 1,
+   "from": "hotcue_5_status"
+  },
+  {
+   "midi": "97 05",
+   "deck": 1,
+   "from": "hotcue_6_status"
+  },
+  {
+   "midi": "98 05",
+   "deck": 1,
+   "from": "hotcue_6_status"
+  },
+  {
+   "midi": "97 06",
+   "deck": 1,
+   "from": "hotcue_7_status"
+  },
+  {
+   "midi": "98 06",
+   "deck": 1,
+   "from": "hotcue_7_status"
+  },
+  {
+   "midi": "97 07",
+   "deck": 1,
+   "from": "hotcue_8_status"
+  },
+  {
+   "midi": "98 07",
+   "deck": 1,
+   "from": "hotcue_8_status"
+  },
+  {
+   "midi": "B0 02",
+   "deck": 1,
+   "from": "vu",
+   "kind": "level",
+   "max": 127,
+   "note": "channel level meter"
+  },
+  {
+   "midi": "91 0B",
+   "deck": 2,
+   "from": "play_lit"
+  },
+  {
+   "midi": "91 0C",
+   "deck": 2,
+   "from": "cue_lit"
+  },
+  {
+   "midi": "91 58",
+   "deck": 2,
+   "from": "sync"
+  },
+  {
+   "midi": "91 54",
+   "deck": 2,
+   "from": "pfl"
+  },
+  {
+   "midi": "91 10",
+   "deck": 2,
+   "from": "loop_on"
+  },
+  {
+   "midi": "91 11",
+   "deck": 2,
+   "from": "loop_on"
+  },
+  {
+   "midi": "99 00",
+   "deck": 2,
+   "from": "hotcue_1_status"
+  },
+  {
+   "midi": "9A 00",
+   "deck": 2,
+   "from": "hotcue_1_status"
+  },
+  {
+   "midi": "99 01",
+   "deck": 2,
+   "from": "hotcue_2_status"
+  },
+  {
+   "midi": "9A 01",
+   "deck": 2,
+   "from": "hotcue_2_status"
+  },
+  {
+   "midi": "99 02",
+   "deck": 2,
+   "from": "hotcue_3_status"
+  },
+  {
+   "midi": "9A 02",
+   "deck": 2,
+   "from": "hotcue_3_status"
+  },
+  {
+   "midi": "99 03",
+   "deck": 2,
+   "from": "hotcue_4_status"
+  },
+  {
+   "midi": "9A 03",
+   "deck": 2,
+   "from": "hotcue_4_status"
+  },
+  {
+   "midi": "99 04",
+   "deck": 2,
+   "from": "hotcue_5_status"
+  },
+  {
+   "midi": "9A 04",
+   "deck": 2,
+   "from": "hotcue_5_status"
+  },
+  {
+   "midi": "99 05",
+   "deck": 2,
+   "from": "hotcue_6_status"
+  },
+  {
+   "midi": "9A 05",
+   "deck": 2,
+   "from": "hotcue_6_status"
+  },
+  {
+   "midi": "99 06",
+   "deck": 2,
+   "from": "hotcue_7_status"
+  },
+  {
+   "midi": "9A 06",
+   "deck": 2,
+   "from": "hotcue_7_status"
+  },
+  {
+   "midi": "99 07",
+   "deck": 2,
+   "from": "hotcue_8_status"
+  },
+  {
+   "midi": "9A 07",
+   "deck": 2,
+   "from": "hotcue_8_status"
+  },
+  {
+   "midi": "B1 02",
+   "deck": 2,
+   "from": "vu",
+   "kind": "level",
+   "max": 127,
+   "note": "channel level meter"
+  }
+ ]
+}

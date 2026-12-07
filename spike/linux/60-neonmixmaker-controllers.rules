@@ -1,0 +1,22 @@
+# NEON MIX MAKER: let the logged-in DJ open HID-mode DJ controllers.
+# MIDI controllers don't need this; only HID ones (Traktor S-series, some
+# Pioneer/Denon/Hercules units in HID mode) do, because Chromium's WebHID
+# reads /dev/hidraw*, which is root-only by default.
+#
+# Install:  sudo cp 60-neonmixmaker-controllers.rules /etc/udev/rules.d/
+#           sudo udevadm control --reload && sudo udevadm trigger
+# then unplug and replug the controller.
+#
+# Vendor ids: Native Instruments 17cc, Pioneer DJ 2b73 and 08e4, Denon DJ /
+# Numark / inMusic 15e4, Reloop 200c, Hercules 06f8, Behringer 1397,
+# Rane 13e5, Roland 0582, Akai 09e8.
+KERNEL=="hidraw*", ATTRS{idVendor}=="17cc", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="2b73", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="08e4", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="15e4", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="200c", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="06f8", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="1397", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="13e5", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="0582", TAG+="uaccess"
+KERNEL=="hidraw*", ATTRS{idVendor}=="09e8", TAG+="uaccess"

@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="256" height="256">
+  <defs>
+    <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff2e88"/>
+      <stop offset="0.55" stop-color="#b066ff"/>
+      <stop offset="1" stop-color="#00e5ff"/>
+    </linearGradient>
+    <radialGradient id="bg" cx="0.5" cy="0.42" r="0.75">
+      <stop offset="0" stop-color="#1c1036"/>
+      <stop offset="1" stop-color="#07040f"/>
+    </radialGradient>
+    <filter id="glow" filterUnits="userSpaceOnUse" x="0" y="0" width="256" height="256">
+      <feGaussianBlur stdDeviation="6" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="url(#bg)"/>
+  <rect x="8" y="8" width="240" height="240" rx="52" fill="none" stroke="url(#g)" stroke-width="4" opacity="0.7"/>
+  <!-- platter -->
+  <circle cx="128" cy="128" r="78" fill="none" stroke="url(#g)" stroke-width="10" filter="url(#glow)"/>
+  <circle cx="128" cy="128" r="62" fill="none" stroke="#b066ff" stroke-width="1.5" opacity="0.35"/>
+  <circle cx="128" cy="128" r="52" fill="none" stroke="#b066ff" stroke-width="1.5" opacity="0.25"/>
+  <!-- waveform across the platter -->
+  <g filter="url(#glow)" stroke-linecap="round" stroke-width="9">
+    <line x1="74"  y1="116" x2="74"  y2="140" stroke="#ff2e88"/>
+    <line x1="92"  y1="98"  x2="92"  y2="158" stroke="#ff2e88"/>
+    <line x1="110" y1="108" x2="110" y2="148" stroke="#d04cc4"/>
+    <line x1="128" y1="80"  x2="128" y2="176" stroke="#ffffff"/>
+    <line x1="146" y1="104" x2="146" y2="152" stroke="#7a8cff"/>
+    <line x1="164" y1="94"  x2="164" y2="162" stroke="#00e5ff"/>
+    <line x1="182" y1="118" x2="182" y2="138" stroke="#00e5ff"/>
+  </g>
+  <!-- tonearm tick -->
+  <line x1="196" y1="60" x2="172" y2="84" stroke="#ffd400" stroke-width="7" stroke-linecap="round" filter="url(#glow)"/>
+</svg>

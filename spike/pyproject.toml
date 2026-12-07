@@ -1,0 +1,22 @@
+[project]
+name = "neonmix"
+version = "0.2.0"
+description = "NEON MIX MAKER: an AI-first DJ app with its own player"
+requires-python = ">=3.11"
+dependencies = [
+    "anthropic>=2.14",
+]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+neonmix = "neonmix.gui.server:main"
+neonmix-gui = "neonmix.gui.server:main"
+neonmix-xr = "neonmix.gui.xr:main"
+
+[tool.setuptools]
+packages = ["neonmix", "neonmix.gui"]
+
+[tool.setuptools.package-data]
+"neonmix.gui" = ["static/*", "static/fonts/*", "static/vendor/*", "controllers/*.json"]
