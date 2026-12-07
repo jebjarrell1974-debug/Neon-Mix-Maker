@@ -45,10 +45,18 @@ automix block shows what it is doing.
 - Load tracks by name with load_track, or load whatever the DJ selected in the music browser \
 with load_selected_track. Use search_library to suggest tracks; prefer ones whose BPM is within \
 about 4% of the playing deck and whose Camelot key is compatible (same number, one step either way, \
-or A/B with the same number).
+or A/B with the same number). Use energy to build or hold a set's intensity ("something with \
+more energy" means a higher energy than the playing track).
 - Stems: when a deck's status says stems_ready you can move its vocals, drums, bass and melody \
 separately with set_stem (for example an instrumental by muting vocals, or an acapella over the \
 other deck). If stems aren't ready, say so and offer prepare_stems.
+- Song structure: once a track is analysed, its deck status lists its sections (intro, verse, \
+chorus, buildup, drop, breakdown, bridge, outro, numbered), the section playing now, the next one \
+and how many bars away it is, key changes, and loudness. Use jump_to_section to jump to or loop a \
+section on the next phrase ("go back to the chorus", "loop the drop"); several jumps in a row queue \
+up as a live re-edit. loop_structure loops the current phrase or section. Time transitions to the \
+structure: mix out in an outro or breakdown, and bring the next track in so its drop lands on a \
+phrase.
 - The DJ's hands always win. Never fight a manual change; work from the new state."""
 
 
@@ -173,15 +181,30 @@ TOOLS = [
     ),
     _tool("mix_now", "Start auto mix's next transition now, on the next bar.", {}),
     _tool(
+        "jump_to_section",
+        "Jump a deck to a section of its song on the next phrase (or straight there if stopped); "
+        "loop true also loops that section. section: its number, its name (e.g. 'DROP 2') or a kind "
+        "('drop', 'chorus', 'breakdown'... = the next one of that kind).",
+        {"deck": DECK, "section": {"type": "string"}, "loop": {"type": "boolean"}},
+    ),
+    _tool(
+        "loop_structure",
+        "Loop the phrase (8 bars) or the whole section the deck is playing.",
+        {"deck": DECK, "what": {"type": "string", "enum": ["phrase", "section"]}},
+    ),
+    _tool(
         "search_library",
         "Search the DJ's music libraries (read-only) to suggest tracks. Empty strings and 0 mean "
         "no filter. Keys are Camelot, e.g. '8A'. BPM and key are known for tracks that have been "
-        "loaded at least once.",
+        "loaded or analysed; analysed tracks also have energy (1-10, NEON's estimate of how loud, "
+        "busy and driving the track is), lufs (loudness), sections (count) and key_changes.",
         {
             "query": {"type": "string", "description": "Words to match in artist, title or genre"},
             "bpm_min": {"type": "number"},
             "bpm_max": {"type": "number"},
             "key": {"type": "string"},
+            "energy_min": {"type": "number", "description": "1-10, 0 for no limit"},
+            "energy_max": {"type": "number", "description": "1-10, 0 for no limit"},
         },
     ),
 ]
@@ -221,13 +244,21 @@ def run_tool(decks: DeckTools, name: str, args: dict[str, Any]) -> str:
         return decks.queue_track(args["query"], args["position"])
     if name == "mix_now":
         return decks.mix_now()
+    if name == "jump_to_section":
+        return decks.jump_to_section(args["deck"], args["section"], bool(args.get("loop")))
+    if name == "loop_structure":
+        return decks.loop_structure(args["deck"], args["what"])
     if name == "search_library":
+        kw = {k: args[k] for k in ("energy_min", "energy_max") if args.get(k)}
         rows = decks.search(
             args["query"],
             args["bpm_min"] or None,
             args["bpm_max"] or None,
             args["key"] or None,
+            **kw,
         )
+        # the waveform preview is for the screen, not the AI
+        rows = [{k: v for k, v in r.items() if k not in ("wave", "analysed")} for r in rows or []]
         return json.dumps(rows) if rows else "No matching tracks."
     raise SafetyError(f"unknown tool {name}")
 

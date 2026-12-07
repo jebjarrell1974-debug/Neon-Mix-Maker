@@ -21,11 +21,13 @@
   //   rel:    relative encoder            range: "bi" = -1..1, "uni" = 0..1
   const ACTIONS = {};
   const def = (names, spec) => names.forEach((n) => { ACTIONS[n] = Object.assign({ deck: true }, spec); });
-  def(["play", "sync", "pfl", "keylock", "quantize", "slip", "fx1", "fx2", "kill_high", "kill_mid", "kill_low", "key_match"], { kind: "toggle" });
+  def(["play", "sync", "pfl", "keylock", "quantize", "slip", "fx1", "fx2", "kill_high", "kill_mid", "kill_low", "key_match", "phrase_sync"], { kind: "toggle" });
   def(["cue", "loop_auto", "reloop", "loop_in", "loop_out", "loop_halve", "loop_double", "jump_back", "jump_fwd",
        "bend_up", "bend_down", "load", "eject", "start", "beatloop", "beatjump",
        "roll", "censor", "brake", "spinback", "echo_out", "grid_tap", "grid_half", "grid_double", "grid_here",
        "grid_earlier", "grid_later", "bpm_up", "bpm_down"], { kind: "button" });
+  def(["section_next", "section_prev", "loop_section", "loop_phrase", "edit_clear"], { kind: "button" });
+  for (let i = 1; i <= 8; i++) def([`section_${i}`, `section_loop_${i}`], { kind: "button" });
   for (let i = 1; i <= 8; i++) { def([`hotcue_${i}`, `hotcue_${i}_clear`], { kind: "button" }); }
   def(["volume", "stem_vocals", "stem_drums", "stem_bass", "stem_melody"], { kind: "abs", range: "uni" });
   def(["gain", "eq_high", "eq_mid", "eq_low", "filter", "rate"], { kind: "abs", range: "bi" });

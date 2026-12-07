@@ -98,6 +98,8 @@ class StemWorker:
     transition is running) the next job waits, so a mix gets the whole machine.
     """
 
+    EMPTY_ERROR = "separator made no stems"
+
     def __init__(self, runner=None, hold=None) -> None:
         self.hold = hold
         self._proc: subprocess.Popen | None = None
@@ -110,8 +112,18 @@ class StemWorker:
         self._runner = runner or self._run_command
         self._thread: threading.Thread | None = None
 
+    def _done(self, path: str) -> bool:
+        """Whether this track's job is already done (cached). Subclasses override."""
+        return stem_files(path) is not None
+
+    def summary(self) -> dict:
+        """How many jobs are waiting, and which one is running."""
+        with self._lock:
+            running = next((p for p, st in self._status.items() if st.get("state") == "running"), None)
+            return {"queued": len(self._q), "running": running}
+
     def status(self, path: str) -> dict:
-        if stem_files(path):
+        if self._done(path):
             return {"state": "done"}
         with self._lock:
             st = self._status.get(path)
@@ -120,7 +132,7 @@ class StemWorker:
             return dict(st) if st else {"state": "none"}
 
     def request(self, path: str, front: bool = False) -> dict:
-        if stem_files(path):
+        if self._done(path):
             return {"state": "done"}
         with self._lock:
             st = self._status.get(path, {}).get("state")
@@ -183,12 +195,12 @@ class StemWorker:
             self._cancelled = False
             try:
                 self._runner(path)
-                ok = stem_files(path) is not None
+                ok = self._done(path)
                 with self._lock:
                     if self._cancelled:
                         self._status.pop(path, None)
                     else:
-                        self._status[path] = {"state": "done"} if ok else {"state": "error", "error": "separator made no stems"}
+                        self._status[path] = {"state": "done"} if ok else {"state": "error", "error": self.EMPTY_ERROR}
             except Exception as exc:  # one bad file mustn't stop the queue
                 with self._lock:
                     if self._cancelled:

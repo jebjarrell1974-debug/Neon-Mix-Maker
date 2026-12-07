@@ -5,7 +5,10 @@
 // -> trim -> 3-band isolator EQ -> filter -> line fader -> crossfader -> master.
 // Two beat-synced FX units (echo, reverb, flanger, phaser, gate, crush) take
 // each deck after its crossfader, so echo and reverb tails ring on. Tracks are analysed on load (BPM, beat phase,
-// waveform) and the results cached on the server next to hot cues.
+// waveform) and the results cached on the server next to hot cues. Then, while the deck is already usable,
+// the song structure (structure.js): downbeats, phrases, sections, key over time and loudness. That drives
+// the section colours, the phrase meter, auto cue points, phrase sync, section pads (jump, loop, queue
+// a live re-edit) and auto mix's mix points.
 "use strict";
 
 const STEM_KEYS = ["stem_vocals", "stem_drums", "stem_bass", "stem_melody"];
@@ -27,6 +30,8 @@ class Deck {
       stem_vocals: 1, stem_drums: 1, stem_bass: 1, stem_melody: 1, stems_ready: 0,
       key_match: 0, key_shift: 0, leader: 0, sync_locked: 0,
       roll_size: 0.25, roll_on: 0, censor: 0, slipping: 0,
+      phrase_sync: 1, // start, jump and sync on the musical phrase when there's a structure
+      armed: 0, phrase_bar: 0, phrase_beat: 0, bars_to_next: -1, section_index: 0,
     };
     this.ghost = -1; this.slipping = false; this.taps = [];
     this.syncBend = 0; this.syncFresh = false;
@@ -39,6 +44,11 @@ class Deck {
     this.pendingJump = null; // {to, at} while a smooth jump waits for its beat
     this.loadTicket = 0;     // bumped by every load; an older load that sees a newer ticket gives up
     this.dPos = 0; this.dAt = 0; this.posAt = 0; this.rateNow = 0;
+    this.structure = null;   // structure.js result for the loaded track, once analysed
+    this.structureSummary = null;
+    this.cueNames = {};      // hot cue number -> name ("DROP 1") for auto cues
+    this.editQueue = [];     // section numbers queued to play next (a live re-edit)
+    this.pendingLoop = null; // a loop to set once a pending jump lands
   }
 
   // The playhead for drawing: the worklet reports every ~10 ms, so between
@@ -83,7 +93,11 @@ class Deck {
     const c = ctx;
     this.node = new AudioWorkletNode(c, "neon-deck", { outputChannelCount: [2] });
     this.node.port.onmessage = (e) => {
-      if (e.data.jumped !== undefined) { this.pendingJump = null; return; }
+      if (e.data.jumped !== undefined) {
+        this.pendingJump = null; this.pos = e.data.jumped; this.posAt = performance.now();
+        if (this.pendingLoop) { const L = this.pendingLoop; this.pendingLoop = null; this.setLoop(L.start, L.end); }
+        return;
+      }
       if (e.data.stretchReady) { this.stretchOk = true; return; }
       if (e.data.stopped) { this.v.play = 0; return; }
       this.ghost = e.data.ghost ?? -1;
@@ -131,10 +145,13 @@ class Deck {
   // the key you hear: the track's key, moved by the key shift, and by the
   // speed when key lock is off
   heardKey() {
-    if (!this.keyName) return "";
+    const k = this.trackKey();
+    if (!k) return "";
     const st = (this.v.key_shift || 0) + (this.v.keylock ? 0 : Math.round(12 * Math.log2(this.tempo() || 1)));
-    return camelotShift(this.keyName, st);
+    return camelotShift(k, st);
   }
+  // the track's key here: follows key changes inside the track
+  trackKey() { return (this.structure && window.NeonStructure?.keyAt(this.structure, this.pos / this.sr)) || this.keyName; }
   post(m, transfer) { this.node && this.node.port.postMessage(m, transfer || []); }
   sendStemGain() { this.post({ stemGain: STEM_KEYS.map((k) => this.v[k]) }); }
 
@@ -227,9 +244,11 @@ class Deck {
   // Beat grid edits, saved with the track.
   setGrid(bpm, offset, wrap = false) {
     if (bpm) this.v.file_bpm = Math.max(40, Math.min(250, bpm));
-    if (offset != null) { const b = 60 / this.v.file_bpm; this.offset = wrap || offset < 0 ? ((offset % b) + b) % b : offset; }
+    // the grid's offset is a downbeat (bar 1), so it wraps by the bar, not the beat
+    if (offset != null) { const b = 240 / this.v.file_bpm; this.offset = wrap || offset < 0 ? ((offset % b) + b) % b : offset; }
     this.sendTempo();
-    if (this.path) saveTrackData(this.path, { bpm: this.v.file_bpm, offset: this.offset });
+    if (this.structure) this.structure = window.NeonStructure.regrid(this.structure, this.v.file_bpm, this.offset);
+    if (this.path) saveTrackData(this.path, { bpm: this.v.file_bpm, offset: this.offset, grid_v: 2 });
   }
 
   // Load a track. Each load gets a ticket: if another load onto this deck
@@ -260,19 +279,23 @@ class Deck {
       this.peaks = an.peaks; this.offset = an.offset; this.path = path; this.keyName = an.key || "";
       this.post(R === L ? { load: { L } } : { load: { L, R } }, R === L ? [L.buffer] : [L.buffer, R.buffer]);
       this.stemState = "none"; this.v.stems_ready = 0; this.stemMsg = ""; this.stemPeaks = null; this.pendingJump = null;
+      this.structure = null; this.editQueue = []; this.pendingLoop = null;
       for (const k of STEM_KEYS) this.v[k] = 1;
       this.sendStemGain();
       Object.assign(this.v, { loaded: 1, duration, samples: frames, file_bpm: an.bpm, play: 0, loop_on: 0, position: 0, sync: 0, key_shift: 0, key_match: 0, sync_locked: 0 });
       this.syncBend = 0; this.sendPitch();
       this.cuePoint = 0;
       for (let i = 1; i <= 8; i++) { this.v[`hotcue_${i}_status`] = 0; this.v[`hotcue_${i}_pos`] = -1; this.v[`hotcue_${i}_color`] = CUE_COLORS[i - 1]; }
+      this.cueNames = {}; this.structureSummary = null;
       for (const [i, c] of Object.entries(cached.cues || {})) {
         this.v[`hotcue_${i}_status`] = 1; this.v[`hotcue_${i}_pos`] = c.pos * this.sr; this.v[`hotcue_${i}_color`] = c.color ?? CUE_COLORS[i - 1];
+        if (c.name) this.cueNames[i] = c.name;
       }
       if (cached.cue != null) this.cuePoint = cached.cue * this.sr;
       this.track = { artist: meta?.artist || this.track.artist, title: meta?.title || this.track.title, path };
       if (!cached.bpm || !cached.key) saveTrackData(path, { bpm: an.bpm, offset: an.offset, key: an.key, length_s: Math.round(duration) });
       this.eng.onLoaded && this.eng.onLoaded(this.n, path);
+      this.analyseStructure(buf, cached, ticket);
       this.checkStems(false);
       this.sendTempo();
       return true;
@@ -285,8 +308,141 @@ class Deck {
   saveCues() {
     if (!this.path) return;
     const cues = {};
-    for (let i = 1; i <= 8; i++) if (this.v[`hotcue_${i}_status`]) cues[i] = { pos: this.v[`hotcue_${i}_pos`] / this.sr, color: this.v[`hotcue_${i}_color`] };
+    for (let i = 1; i <= 8; i++) if (this.v[`hotcue_${i}_status`]) cues[i] = Object.assign({ pos: this.v[`hotcue_${i}_pos`] / this.sr, color: this.v[`hotcue_${i}_color`] }, this.cueNames[i] ? { name: this.cueNames[i] } : {});
     saveTrackData(this.path, { cues });
+  }
+
+  // ---- song structure -------------------------------------------------
+  // Runs in the analysis worker after the track is loaded (the deck can
+  // already play). The first time a track is analysed, the downbeat it finds
+  // becomes the grid's offset (bar 1 lands on the "1"); after that, or once
+  // the DJ edits the grid, the grid is kept as it is.
+  async analyseStructure(buf, cached, ticket) {
+    const NS = window.NeonStructure;
+    if (!NS || !window.neonAnalyseStructure || !this.v.file_bpm) return;
+    const path = this.path, bpm = this.v.file_bpm, keep = cached.grid_v === 2;
+    try {
+      const L = new Float32Array(buf.getChannelData(0)), R = buf.numberOfChannels > 1 ? new Float32Array(buf.getChannelData(1)) : null;
+      const st = await window.neonAnalyseStructure(L, R, buf.sampleRate, bpm, this.offset, keep);
+      if (ticket !== this.loadTicket || path !== this.path) return;
+      if (bpm !== this.v.file_bpm) return; // the DJ changed the grid meanwhile
+      if (!keep) { this.offset = st.downbeat; saveTrackData(path, { offset: this.offset, grid_v: 2 }); }
+      this.setStructure(st);
+      // what the library shows (loudness, energy, sections, mini waveform), if it isn't there yet
+      if (window.neonLibraryRecord && (!cached.an_v || cached.an_err || cached.lufs == null)) {
+        const rec = window.neonLibraryRecord({ bpm, key: this.keyName, peaks: this.peaks }, st, buf.duration);
+        for (const k of ["bpm", "key", "offset", "grid_v", "length_s"]) delete rec[k]; // the deck saves its own grid
+        saveTrackData(path, Object.assign(rec, { an_err: 0 }));
+      }
+      this.placeAutoCues(cached);
+      this.eng.onStructure && this.eng.onStructure(this.n, path);
+      this.fetchAIStructure(path, ticket);
+    } catch (e) { console.warn("structure analysis failed", e); }
+  }
+  setStructure(st) {
+    this.structure = st;
+    this.structureSummary = window.NeonStructure.summary(st);
+    this.energy = window.NeonAnalysis ? window.NeonAnalysis.energyRating(st, this.v.file_bpm) : null;
+  }
+  // An AI analyser's sections (structure_ai.py), when they're ready, fold in.
+  // Asks for it the first time (if one is installed), then checks back now
+  // and then while this track stays loaded.
+  async fetchAIStructure(path, ticket, tries = 0) {
+    try {
+      const r = await fetch(`/api/structure?path=${encodeURIComponent(path)}&request=1`).then((x) => x.json());
+      if (ticket !== this.loadTicket || !this.structure || !r) return;
+      if (r.state === "done" && r.result) {
+        this.setStructure(window.NeonStructure.merge(this.structure, r.result));
+        this.eng.onStructure && this.eng.onStructure(this.n, path);
+      } else if ((r.state === "queued" || r.state === "running") && tries < 40) {
+        setTimeout(() => this.fetchAIStructure(path, ticket, tries + 1), 30000);
+      }
+    } catch (e) { /* the AI analyser is optional */ }
+  }
+  // Fill empty hot cues from the structure, once per track (the DJ can move
+  // or delete them; they're never put back).
+  placeAutoCues(cached) {
+    if (cached.auto_cues || Object.keys(cached.cues || {}).length || this.eng.autoCues === false) return;
+    for (let i = 1; i <= 8; i++) if (this.v[`hotcue_${i}_status`]) return;
+    const cues = window.NeonStructure.autoCues(this.structure);
+    if (!cues.length) return;
+    cues.forEach((c, k) => {
+      const i = k + 1;
+      this.v[`hotcue_${i}_status`] = 1; this.v[`hotcue_${i}_pos`] = c.pos * this.sr; this.v[`hotcue_${i}_color`] = c.color;
+      this.cueNames[i] = c.name;
+    });
+    this.saveCues();
+    saveTrackData(this.path, { auto_cues: 1 });
+  }
+  where() { return this.structure && window.NeonStructure.where(this.structure, this.pos / this.sr); }
+  // Jump to a section on the next phrase (PHRASE on) or bar, on the beat. A
+  // jump asked for while one is waiting is queued: each queued section plays
+  // when the one before it ends, so tapping sections in order re-edits the
+  // track live. loop: loop the section once there.
+  jumpSection(i, loop = false) {
+    const S = this.structure?.sections || [], s = S[i];
+    if (!s || !this.v.loaded) return;
+    const to = s.start * this.sr, end = s.end * this.sr;
+    if (!this.v.play || this.scratching()) {
+      this.seek(to); this.cuePoint = to;
+      if (loop) this.setLoop(to, end);
+      return;
+    }
+    if (this.pendingJump) { if (this.editQueue.length < 16) this.editQueue.push({ i, loop }); return; }
+    if (this.v.loop_on) { this.loopOff(); this.loop = null; }
+    const lead = 0.03 * this.tempo();
+    const at = window.NeonStructure.nextBoundary(this.structure, this.pos / this.sr + lead, this.v.phrase_sync ? "phrase" : "bar");
+    if (at == null || at * this.sr >= this.frames) return;
+    this.scheduleJump(to, at * this.sr, i, loop ? { start: to, end } : null);
+  }
+  scheduleJump(to, at, section, loop) {
+    this.post({ jump: { to, at, xfade: Math.round(this.sr * 0.02) } });
+    this.pendingJump = { to, at, section };
+    this.pendingLoop = loop;
+  }
+  // the next queued section: starts where the current section ends
+  runEditQueue() {
+    if (!this.editQueue.length || this.pendingJump || !this.v.play || !this.structure) return;
+    const NS = window.NeonStructure, t = this.pos / this.sr;
+    const q = this.editQueue.shift(), s = this.structure.sections[q.i];
+    if (!s) return;
+    const cur = this.structure.sections[NS.sectionIndex(this.structure, t)];
+    let at = cur ? cur.end : NS.nextBoundary(this.structure, t, "phrase");
+    if (at == null || at - t < 0.05) at = NS.nextBoundary(this.structure, t + 0.05, "bar");
+    if (at == null || at * this.sr >= this.frames) { this.editQueue = []; return; }
+    if (this.v.loop_on) { this.loopOff(); this.loop = null; }
+    this.scheduleJump(s.start * this.sr, at * this.sr, q.i, q.loop ? { start: s.start * this.sr, end: s.end * this.sr } : null);
+  }
+  loopSection() {
+    const st = this.structure; if (!st) return;
+    const s = st.sections[window.NeonStructure.sectionIndex(st, this.pos / this.sr)];
+    if (s) this.setLoop(s.start * this.sr, s.end * this.sr);
+  }
+  // a loop that follows the music: the phrase the playhead is in
+  loopPhrase() {
+    const w = this.where(); if (!w) return;
+    this.setLoop(w.phraseStart * this.sr, w.nextPhrase * this.sr);
+  }
+  // PHRASE + another deck playing + this one cued on a phrase start: wait
+  // and start exactly on the other deck's next phrase.
+  armPhraseStart() {
+    const NS = window.NeonStructure, o = this.eng.leaderFor(this);
+    if (!NS || !this.v.phrase_sync || !this.v.quantize || !this.structure || !o || !o.v.play || !o.structure) return false;
+    const w = this.where(); if (!w) return false;
+    const t = this.pos / this.sr, beat = this.structure.barSec / 4;
+    const near = Math.abs(t - w.phraseStart) <= Math.abs(w.nextPhrase - t) ? w.phraseStart : w.nextPhrase;
+    if (Math.abs(near - t) > beat * 0.25) return false;
+    const now = this.eng.audioNow();
+    const oT = this.eng.posNow(o, now) / o.sr;
+    const oNext = NS.nextBoundary(o.structure, oT + 0.05, "phrase");
+    const rate = o.rateNow || o.tempo();
+    if (oNext == null || !rate) return false;
+    const delay = (oNext - oT) / rate;
+    if (delay > 40) return false;
+    this.seek(Math.max(0, near * this.sr));
+    this.v.armed = 1;
+    this.post({ playAt: this.eng.ctx.currentTime + delay });
+    return true;
   }
 
   // Start playing in delaySec, on the audio clock (beat-exact transitions).
@@ -313,9 +469,11 @@ class Deck {
     if (!v.loaded && ["play", "position"].includes(name)) return;
     switch (name) {
       case "play":
-        v.play = value ? 1 : 0;
+        if (value && v.play) break;
+        v.play = value ? 1 : 0; v.armed = 0;
+        if (v.play && this.armPhraseStart()) break;
         if (v.play && v.quantize && v.sync) this.eng.alignPhase(this);
-        if (!v.play && this.pendingJump) { this.post({ jump: null }); this.pendingJump = null; }
+        if (!v.play && this.pendingJump) { this.post({ jump: null }); this.pendingJump = null; this.pendingLoop = null; this.editQueue = []; }
         this.post({ play: !!v.play });
         break;
       case "position": this.seek(value * this.frames); break;
@@ -373,14 +531,16 @@ class Deck {
     const m = name.match(/^hotcue_(\d)(_clear)?$/);
     if (m) {
       const i = m[1];
-      if (m[2]) { v[`hotcue_${i}_status`] = 0; v[`hotcue_${i}_pos`] = -1; this.saveCues(); return; }
+      if (m[2]) { v[`hotcue_${i}_status`] = 0; v[`hotcue_${i}_pos`] = -1; delete this.cueNames[i]; this.saveCues(); return; }
       if (v[`hotcue_${i}_status`]) {
         if (v.slip && v.play) { this.slipStart(); this.slipBy = "cue"; }
         this.seek(v[`hotcue_${i}_pos`]); if (!v.play) { this.cuePoint = v[`hotcue_${i}_pos`]; }
       }
-      else { v[`hotcue_${i}_status`] = 1; v[`hotcue_${i}_pos`] = this.snapBeat(this.pos); this.saveCues(); }
+      else { v[`hotcue_${i}_status`] = 1; v[`hotcue_${i}_pos`] = this.snapBeat(this.pos); delete this.cueNames[i]; this.saveCues(); }
       return;
     }
+    const sec = name.match(/^section_(loop_)?(\d{1,2})$/);
+    if (sec) { this.jumpSection(Number(sec[2]) - 1, !!sec[1]); return; }
     switch (name) {
       case "roll": { // a loop roll: hold to stutter, let go and it's as if it never happened
         if (!bf || !v.play || v.roll_on) return;
@@ -401,6 +561,21 @@ class Deck {
         this.post({ stop: name === "brake" ? { type: "brake", secs: Math.max(0.5, Math.min(2.5, 2 * 60 / (v.bpm || 120))) } : { type: "spin", secs: 1.4 } });
         break;
       case "echo_out": this.eng.echoOutDeck(this); break;
+      case "section_next": case "section_prev": {
+        const st = this.structure; if (!st) return;
+        const t = this.pendingJump && this.pendingJump.section != null ? st.sections[this.pendingJump.section].start : this.pos / this.sr;
+        let i = window.NeonStructure.sectionIndex(st, t);
+        if (name === "section_next") i++;
+        else if (!this.pendingJump && t - (st.sections[i]?.start ?? 0) < st.barSec * 2) i--; // near the start: the one before
+        this.jumpSection(Math.max(0, Math.min(st.sections.length - 1, i)));
+        break;
+      }
+      case "loop_section": this.loopSection(); break;
+      case "loop_phrase": this.loopPhrase(); break;
+      case "edit_clear":
+        this.editQueue = [];
+        if (this.pendingJump) { this.post({ jump: null }); this.pendingJump = null; this.pendingLoop = null; }
+        break;
       case "grid_tap": {
         const now = performance.now() / 1000, T = this.taps;
         if (T.length && now - T[T.length - 1] > 2) T.length = 0;
@@ -483,6 +658,12 @@ class Deck {
     if (v.key_match) this.eng.matchKey(this);
     v.leader = 0;
     v.slipping = this.slipping ? 1 : 0;
+    if (v.armed && (!v.play || (this.rateNow || 0) > 0.1)) v.armed = 0;
+    this.runEditQueue();
+    const w = this.where();
+    v.phrase_bar = w ? w.inPhrase + 1 : 0; v.phrase_beat = w ? w.beat + 1 : 0;
+    v.bars_to_next = w && w.barsToNext != null ? w.barsToNext : -1;
+    v.section_index = w ? w.index + 1 : 0;
   }
 }
 
@@ -762,6 +943,20 @@ class Engine {
     const ph = (x, pos) => (((pos - x.offset * x.sr) / x.beatFrames) % 1 + 1) % 1;
     let diff = ph(o, oPos) - ph(d, d.pos);
     if (diff > 0.5) diff -= 1; if (diff < -0.5) diff += 1;
+    // PHRASE: line up the place in the phrase too (up to 16 beats either way),
+    // so both tracks reach their next phrase, and their next section, together
+    if (d.v.phrase_sync && d.structure && o.structure) {
+      const span = (x) => x.structure.phraseBars * 4;
+      const inPhrase = (x, pos) => {
+        const st = x.structure, beat = st.barSec / 4, origin = st.downbeat + st.phraseBar * st.barSec;
+        return ((((pos / x.sr - origin) / beat) % span(x)) + span(x)) % span(x);
+      };
+      let dd = inPhrase(o, oPos) - inPhrase(d, d.pos);
+      const P = span(d);
+      if (dd > P / 2) dd -= P; if (dd <= -P / 2) dd += P;
+      if (d.pos + dd * d.beatFrames < 0) dd += P;
+      diff = dd;
+    }
     // a stopped deck spins up over ~250 frames (the worklet's start ramp); start that far ahead
     const spinUp = d.v.play && Math.abs(d.rateNow || 0) < 0.5 ? 250 * d.tempo() : 0;
     d.seek(d.pos + diff * d.beatFrames + spinUp);
@@ -803,12 +998,12 @@ class Engine {
   // its relative major/minor.
   matchKey(d) {
     const o = this.leaderFor(d);
-    if (!o || !d.keyName || !o.keyName) { d.v.key_shift = 0; return; }
+    if (!o || !d.trackKey() || !o.trackKey()) { d.v.key_shift = 0; return; }
     const theirs = o.heardKey();
     let best = 0;
     // at most 2 semitones: further than that and the shift itself is audible
     for (const s of [0, 1, -1, 2, -2]) {
-      if (keyCompatible(camelotShift(d.keyName, s), theirs)) { best = s; break; }
+      if (keyCompatible(camelotShift(d.trackKey(), s), theirs)) { best = s; break; }
     }
     if (best !== d.v.key_shift) { d.v.key_shift = best; d.sendPitch(); }
   }
@@ -859,7 +1054,10 @@ class Engine {
     const decks = {};
     for (const n of [1, 2]) {
       const d = this.decks[n];
-      decks[n] = Object.assign({}, d.v, { track: d.track, key_name: d.keyName, heard_key: d.heardKey(), offset: d.offset, stem_state: d.stemState, ghost: d.ghost >= 0 && d.frames ? d.ghost / d.frames : -1 });
+      const w = d.v.loaded ? d.where() : null;
+      decks[n] = Object.assign({}, d.v, { track: d.track, key_name: d.keyName, track_key: d.trackKey(), heard_key: d.heardKey(), offset: d.offset, stem_state: d.stemState, ghost: d.ghost >= 0 && d.frames ? d.ghost / d.frames : -1,
+        section: w?.section?.name || "", next_section: w?.next?.name || "", structure: d.structureSummary, lufs: d.structure?.loudness?.lufs ?? null, energy: d.structure ? d.energy : null,
+        pending_section: d.pendingJump?.section ?? -1, edit_queue: d.editQueue.map((q) => q.i), cue_names: Object.assign({}, d.cueNames) });
     }
     return { decks, global: Object.assign({}, this.g) };
   }

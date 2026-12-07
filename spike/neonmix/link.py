@@ -27,7 +27,7 @@ SETTABLE: dict[str, tuple[float, float]] = {
     "rate": (-1, 1), "position": (0, 1), "fx1": (0, 1), "fx2": (0, 1),
     "loop_size": (1 / 32, 128), "jump_size": (0.25, 128), "roll_size": (1 / 32, 4),
     "stem_vocals": (0, 1), "stem_drums": (0, 1), "stem_bass": (0, 1), "stem_melody": (0, 1),
-    "key_match": (0, 1), "key_shift": (-6, 6),
+    "key_match": (0, 1), "key_shift": (-6, 6), "phrase_sync": (0, 1),
 }
 GLOBAL_SETTABLE: dict[str, tuple[float, float]] = {
     "crossfader": (-1, 1), "master_gain": (-1, 1),
@@ -41,6 +41,10 @@ BUTTONS = {
     "jump_back", "jump_fwd", "eject", *(f"hotcue_{i}" for i in range(1, 9)),
     *(f"hotcue_{i}_clear" for i in range(1, 9)),
     "brake", "spinback", "echo_out", "grid_double", "grid_half",
+    # song structure: jump to (or loop) section N on the next phrase, step through
+    # sections, loop the current section or phrase, clear queued re-edits
+    *(f"section_{i}" for i in range(1, 33)), *(f"section_loop_{i}" for i in range(1, 33)),
+    "section_next", "section_prev", "loop_section", "loop_phrase", "edit_clear",
 }
 
 

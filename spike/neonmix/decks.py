@@ -77,7 +77,84 @@ class DeckTools:
             "loop_on": bool(self._v(deck, "loop_on")),
             "stems_ready": bool(self._v(deck, "stems_ready")),
             "stem_levels": {s: round(self._v(deck, f"stem_{s}", 1.0), 2) for s in STEM_NAMES},
+            **self._structure_status(deck, t),
         }
+
+    def _structure_status(self, deck: int, t: dict) -> dict:
+        """Where the deck is in the song, and the song's sections (once analysed)."""
+        st = t.get("structure") if isinstance(t.get("structure"), dict) else None
+        if not st:
+            return {}
+        out = {
+            "section_now": t.get("section") or None,
+            "next_section": t.get("next_section") or None,
+            "bars_to_next_section": self._v(deck, "bars_to_next", -1) if self._v(deck, "bars_to_next", -1) >= 0 else None,
+            "bar_in_phrase": int(self._v(deck, "phrase_bar")) or None,
+            "phrase_sync": bool(self._v(deck, "phrase_sync", 1)),
+            "sections": [f"{i + 1}. {s.get('name')} (bar {s.get('bar')}, {s.get('bars')} bars)"
+                         for i, s in enumerate(st.get("sections") or [])][:32],
+        }
+        if t.get("key_now") and t.get("key_now") != t.get("key"):
+            out["key_now"] = t.get("key_now")
+        if st.get("key_changes"):
+            out["key_changes"] = [f"{k.get('key')} from bar {k.get('bar')}" for k in st["key_changes"]]
+        if isinstance(t.get("lufs"), (int, float)):
+            out["loudness_lufs"] = t["lufs"]
+        if isinstance(t.get("energy"), (int, float)):
+            out["energy"] = t["energy"]
+        return out
+
+    def _sections(self, deck: int) -> list[dict]:
+        t = self.link.tracks.get(deck) or {}
+        st = t.get("structure") if isinstance(t.get("structure"), dict) else None
+        return list((st or {}).get("sections") or [])
+
+    def _find_section(self, deck: int, section: str) -> int:
+        """A section by number ("3"), name ("drop 2") or kind ("drop" = the next one)."""
+        secs = self._sections(deck)
+        if not secs:
+            raise SafetyError(f"deck {deck}'s song structure isn't analysed yet (it takes a moment after loading)")
+        q = str(section).strip().lower()
+        if q.isdigit():
+            i = int(q) - 1
+            if not 0 <= i < len(secs):
+                raise SafetyError(f"deck {deck} has sections 1 to {len(secs)}")
+            return i
+        names = [str(s.get("name", "")).lower() for s in secs]
+        if q in names:
+            return names.index(q)
+        kinds = [str(s.get("type", "")).lower() for s in secs]
+        hits = [i for i, k in enumerate(kinds) if k == q or names[i].startswith(q)]
+        if not hits:
+            raise SafetyError(f"no {section!r} on deck {deck}; its sections are: " + ", ".join(s.get("name", "") for s in secs))
+        now = int(self._v(deck, "section_index")) - 1
+        after = [i for i in hits if i > now]
+        return after[0] if after else hits[0]
+
+    def jump_to_section(self, deck: int, section: str, loop: bool = False) -> str:
+        """Jump (or jump and loop) on the next phrase; queued after a jump already waiting."""
+        check_deck(deck)
+        if not self._v(deck, "loaded"):
+            raise SafetyError(f"deck {deck} has no track loaded")
+        i = self._find_section(deck, section)
+        name = self._sections(deck)[i].get("name", f"section {i + 1}")
+        when = "on the next phrase" if self._v(deck, "phrase_sync", 1) else "on the next bar"
+        playing = bool(self._v(deck, "play"))
+        self._approve(f"{'Loop' if loop else 'Jump to'} {name} on deck {deck}" + (f" {when}" if playing else ""))
+        self.link.press(deck, f"section_{'loop_' if loop else ''}{i + 1}")
+        if not playing:
+            return f"Deck {deck} cued at {name}" + (" and looping it." if loop else ".")
+        return f"Deck {deck} {'loops' if loop else 'jumps to'} {name} {when} (a second jump queues after it)."
+
+    def loop_structure(self, deck: int, what: str) -> str:
+        check_deck(deck)
+        if what not in ("phrase", "section"):
+            raise SafetyError("what must be 'phrase' or 'section'")
+        if not self._sections(deck):
+            raise SafetyError(f"deck {deck}'s song structure isn't analysed yet")
+        self._approve(f"Loop the current {what} on deck {deck}")
+        self.link.press(deck, f"loop_{what}")
+        return f"Looping the current {what} on deck {deck}."
 
     def status(self) -> dict:
         return {

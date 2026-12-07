@@ -7,7 +7,10 @@
 // On the page this file also provides the worker client:
 //   neonAnalyseTrack(L, R, sr, known)  -> {an, L, R}   (L/R handed back)
 //   neonPrepareStems(chans, sr, mix)   -> {stems, peaks}
-//   neonAnalyseBuffer(audioBuffer)     -> an            (batch ANALYSE)
+//   neonAnalyseBuffer(audioBuffer)     -> an
+//   neonAnalyseForLibrary(audioBuffer) -> rec           (batch ANALYSE: what the library keeps)
+//   neonAnalyseStructure(L, R, sr, bpm, offset, keepDownbeat) -> st
+//     sections, phrases, downbeat, key over time, loudness (structure.js)
 "use strict";
 
 // Per-stem waveform: peak level of each stem in the same bins as the mix
@@ -184,7 +187,53 @@ function bufferOf(L, R, sr) {
   return { sampleRate: sr, length: L.length, duration: L.length / sr, numberOfChannels: R && R !== L ? 2 : 1, getChannelData: (c) => (c && R ? R : L) };
 }
 
-const NeonAnalysis = { analyse, detectKey, stemPeaks, stemPeakRaw, normalizeStemPeaks, toI16, bufferOf, runInline };
+// What the library keeps about a track once it's analysed (tracks.json):
+// the grid and key, loudness, a 1-10 energy rating, the number of sections,
+// and a tiny waveform for the library row (WAVE_BINS digits, 0-9).
+const LIBRARY_V = 1, WAVE_BINS = 64;
+function waveDigits(amp, bins = WAVE_BINS) {
+  if (!amp || !amp.length) return "";
+  const out = new Array(bins).fill(0), per = amp.length / bins;
+  let mx = 0;
+  for (let j = 0; j < bins; j++) {
+    let m = 0, c = 0;
+    for (let i = Math.floor(j * per), e = Math.max(i + 1, Math.floor((j + 1) * per)); i < e && i < amp.length; i++, c++) m += amp[i];
+    out[j] = c ? m / c : 0;
+  }
+  mx = out.slice().sort((a, b) => a - b)[Math.floor(bins * 0.9)]; // a lone spike doesn't flatten the rest
+  // the average level per bin, squared so quiet parts read as quiet
+  return out.map((m) => String(Math.min(9, Math.round(mx > 0 ? Math.pow(m / mx, 2) * 9 : 0)))).join("");
+}
+// Energy 1-10: how loud, busy and driving the track is overall. Loudness
+// (LUFS), how busy the busier half of its bars is, and tempo, blended. It's
+// NEON's own estimate, for sorting and filtering, not a standard.
+function energyRating(st, bpm) {
+  const clamp01 = (x) => Math.max(0, Math.min(1, x));
+  const lufs = st && st.loudness && Number.isFinite(st.loudness.lufs) ? st.loudness.lufs : null;
+  const dens = st && st.bars && st.bars.dens && st.bars.dens.length ? st.bars.dens.slice().sort((a, b) => b - a) : null;
+  const busy = dens ? dens.slice(0, Math.max(1, Math.ceil(dens.length / 2))).reduce((a, b) => a + b, 0) / Math.ceil(dens.length / 2) : 0.5;
+  const loud = lufs == null ? 0.5 : clamp01((lufs + 20) / 14);
+  const fast = bpm ? clamp01((bpm - 80) / 60) : 0.5;
+  return Math.max(1, Math.min(10, Math.round(1 + 9 * (0.45 * loud + 0.35 * clamp01(busy) + 0.2 * fast))));
+}
+function libraryRecord(an, st, duration) {
+  const rec = { an_v: LIBRARY_V, bpm: an.bpm, key: an.key, length_s: Math.round(duration), wave: waveDigits(an.peaks && an.peaks.amp) };
+  if (st) {
+    rec.offset = st.downbeat; rec.grid_v = 2;
+    rec.sections = st.sections.length;
+    rec.energy = energyRating(st, an.bpm);
+    if (st.loudness && Number.isFinite(st.loudness.lufs)) rec.lufs = st.loudness.lufs;
+    if (st.keys && st.keys.length > 1) rec.key_changes = st.keys.length - 1;
+  } else rec.offset = an.offset;
+  return rec;
+}
+
+// structure.js: loaded before this file on the page and in the worker
+const Structure = typeof NeonStructure !== "undefined" ? NeonStructure
+  : typeof self !== "undefined" && self.NeonStructure ? self.NeonStructure
+  : typeof require === "function" ? require("./structure.js") : null;
+
+const NeonAnalysis = { analyse, detectKey, stemPeaks, stemPeakRaw, normalizeStemPeaks, toI16, bufferOf, runInline, libraryRecord, waveDigits, energyRating, LIBRARY_V };
 if (typeof self !== "undefined") self.NeonAnalysis = NeonAnalysis;
 if (typeof module === "object" && module.exports) module.exports = NeonAnalysis;
 
@@ -216,6 +265,15 @@ if (typeof window !== "undefined" && typeof document !== "undefined") {
     const L = new Float32Array(buf.getChannelData(0)), R = buf.numberOfChannels > 1 ? new Float32Array(buf.getChannelData(1)) : null;
     return (await window.neonAnalyseTrack(L, R, buf.sampleRate, null)).an;
   };
+  // one call per track after it loads; the deck plays meanwhile
+  window.neonAnalyseStructure = (L, R, sr, bpm, offset, keepDownbeat) =>
+    call({ op: "structure", L, R, sr, bpm, offset, keepDownbeat }, uniq([L.buffer, R && R.buffer])).then((r) => r.st);
+  // one track for the library: BPM, key, grid, loudness, energy, sections, mini waveform
+  window.neonAnalyseForLibrary = async (buf) => {
+    const L = new Float32Array(buf.getChannelData(0)), R = buf.numberOfChannels > 1 ? new Float32Array(buf.getChannelData(1)) : null;
+    return (await call({ op: "library", L, R, sr: buf.sampleRate }, uniq([L.buffer, R && R.buffer]))).rec;
+  };
+  window.neonLibraryRecord = libraryRecord;
   window.neonAnalyse = analyse;
   window.neonDetectKey = detectKey;
 }
@@ -231,6 +289,18 @@ function runInline(m) {
     const peak = m.mix ? stemPeakRaw(bufferOf(m.L, R, m.sr), m.mix) : null;
     const L16 = toI16(m.L);
     return { stem: { L: L16, R: R !== m.L ? toI16(R) : L16 }, peak };
+  }
+  if (m.op === "structure") {
+    if (!Structure) throw new Error("structure analysis isn't loaded");
+    return { st: Structure.analyse(m.L, m.R && m.R !== m.L ? m.R : null, m.sr, m.bpm, m.offset, { keepDownbeat: !!m.keepDownbeat }) };
+  }
+  if (m.op === "library") {
+    // batch ANALYSE: everything the library shows, in one pass (no audio handed back)
+    const R = m.R || m.L, b = bufferOf(m.L, R, m.sr);
+    const an = analyse(b, null);
+    let st = null;
+    if (Structure && an.bpm) { try { st = Structure.analyse(m.L, m.R && m.R !== m.L ? m.R : null, m.sr, an.bpm, an.offset, {}); } catch (e) { st = null; } }
+    return { rec: libraryRecord(an, st, b.duration) };
   }
   throw new Error(`unknown analysis op ${m.op}`);
 }

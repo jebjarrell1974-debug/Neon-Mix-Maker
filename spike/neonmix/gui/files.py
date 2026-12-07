@@ -57,14 +57,15 @@ def _json_load(name: str, default):
         return default
 
 
-def _json_save(name: str, data, indent: int | None = 1) -> None:
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    tmp = CONFIG_DIR / (name + ".tmp")
+def _json_save(name: str, data, indent: int | None = 1, directory: Path | None = None) -> None:
+    d = directory or CONFIG_DIR
+    d.mkdir(parents=True, exist_ok=True)
+    tmp = d / (name + ".tmp")
     with open(tmp, "w") as f:
         f.write(json.dumps(data, indent=indent))
         f.flush()
         os.fsync(f.fileno())
-    tmp.replace(CONFIG_DIR / name)
+    tmp.replace(d / name)
 
 
 # ------------------------------------------------------------------- roots
@@ -139,6 +140,62 @@ def remove_library(path: str) -> list[str]:
         libs = [l for l in libraries() if l != path]
         _json_save("libraries.json", libs)
     return libs
+
+
+# --------------------------------------------------------------- bookmarks
+# A bookmark is a place in the library to come back to: a directory (or a
+# library, searched recursively), an optional search, and the track you were
+# on. "last" keeps where you were in each directory, so reopening it scrolls
+# back to that track.
+MAX_BOOKMARKS = 50
+
+
+def bookmarks() -> dict:
+    b = _json_load("bookmarks.json", None)
+    if not isinstance(b, dict):
+        b = {}
+    return {"saved": list(b.get("saved") or []), "last": dict(b.get("last") or {})}
+
+
+def _clean_mark(m: dict) -> dict:
+    d = str(m.get("dir") or "")
+    if not d.startswith("/"):
+        raise ValueError("a bookmark needs a directory")
+    out = {"dir": d, "recursive": bool(m.get("recursive")), "q": str(m.get("q") or "")[:200]}
+    if m.get("path"):
+        out["path"] = str(m["path"])
+    out["name"] = str(m.get("name") or Path(d).name or d)[:80]
+    return out
+
+
+def save_bookmark(mark: dict) -> dict:
+    with _lock:
+        b = bookmarks()
+        m = _clean_mark(mark)
+        b["saved"] = [x for x in b["saved"] if x.get("name") != m["name"]][: MAX_BOOKMARKS - 1] + [m]
+        _json_save("bookmarks.json", b)
+    return b
+
+
+def remove_bookmark(name: str) -> dict:
+    with _lock:
+        b = bookmarks()
+        b["saved"] = [x for x in b["saved"] if x.get("name") != name]
+        _json_save("bookmarks.json", b)
+    return b
+
+
+def remember_position(directory: str, path: str) -> dict:
+    """Where you were in a directory (the selected track), to come back to."""
+    with _lock:
+        b = bookmarks()
+        last = b["last"]
+        last.pop(directory, None)
+        last[directory] = path
+        while len(last) > 200:
+            last.pop(next(iter(last)))
+        _json_save("bookmarks.json", b)
+    return b
 
 
 # ------------------------------------------------------------------ tracks
@@ -346,6 +403,7 @@ def tracks(directory: str, recursive: bool = False, query: str = "") -> dict:
             "key": extra.get("key") or t.get("key", ""),
             "length_s": extra.get("length_s") or t.get("length_s", 0),
             "stems": bool(have_stems) and stem_id(str(p)) in have_stems and stem_files(str(p)) is not None,
+            **_library_fields(extra),
         }
         hay = f"{row['artist']} {row['title']} {row['genre']} {p.name}".lower()
         if all(w in hay for w in words):
@@ -354,11 +412,43 @@ def tracks(directory: str, recursive: bool = False, query: str = "") -> dict:
     return {"dir": str(root), "rows": rows, "truncated": truncated}
 
 
+def _library_fields(extra: dict) -> dict:
+    """The analysed extras a library row shows (empty until the track is analysed)."""
+    out = {"analysed": int(extra.get("an_v") or 0)}
+    for k in ("lufs", "energy", "sections", "key_changes", "wave"):
+        if extra.get(k) is not None:
+            out[k] = extra[k]
+    return out
+
+
 _scan_cache: dict[str, tuple[float, list[dict]]] = {}
+
+
+def unanalysed(version: int = 1, limit: int = 50) -> list[str]:
+    """Tracks in the libraries whose library analysis is missing or older than `version`."""
+    out: list[str] = []
+    with _lock:
+        db = dict(_track_db())
+    for lib in libraries():
+        root = Path(lib)
+        if not root.is_dir():
+            continue
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            dirnames[:] = sorted(d for d in dirnames if not d.startswith("."))
+            for name in sorted(filenames):
+                if not is_audio(Path(name)):
+                    continue
+                pth = str(Path(dirpath) / name)
+                if int(db.get(pth, {}).get("an_v") or 0) < version:
+                    out.append(pth)
+                    if len(out) >= limit:
+                        return out
+    return out
 SCAN_TTL_S = 60
 
 
-def search(query: str = "", bpm_min=None, bpm_max=None, key=None, limit: int = 15) -> list[dict]:
+def search(query: str = "", bpm_min=None, bpm_max=None, key=None, limit: int = 15,
+           energy_min=None, energy_max=None) -> list[dict]:
     """Search every library for the AI: words in artist/title/genre, optional BPM range and key.
     A library's scan is reused for a minute, so a run of AI searches doesn't rescan the disk."""
     out = []
@@ -382,6 +472,7 @@ def search(query: str = "", bpm_min=None, bpm_max=None, key=None, limit: int = 1
                 r["bpm"] = round(extra["bpm"], 1)
             if extra.get("key"):
                 r["key"] = extra["key"]
+            r.update(_library_fields(extra))
             hay = f"{r['artist']} {r['title']} {r['genre']} {Path(r['path']).name}".lower()
             if not all(w in hay for w in words):
                 continue
@@ -390,6 +481,10 @@ def search(query: str = "", bpm_min=None, bpm_max=None, key=None, limit: int = 1
             if bpm_max and r["bpm"] and r["bpm"] > bpm_max:
                 continue
             if key and r["key"] and r["key"] != key:
+                continue
+            if energy_min and r.get("energy") and r["energy"] < energy_min:
+                continue
+            if energy_max and r.get("energy") and r["energy"] > energy_max:
                 continue
             out.append(r)
             if len(out) >= limit:
@@ -436,15 +531,21 @@ def flush() -> None:
 
 
 def _json_save_to(directory: Path, name: str, data) -> None:
-    global CONFIG_DIR
-    keep, CONFIG_DIR = CONFIG_DIR, directory
-    try:
-        _json_save(name, data)
-    finally:
-        CONFIG_DIR = keep
+    # the directory is passed down, not swapped into CONFIG_DIR: another thread
+    # (a bookmark or library save) may be writing to CONFIG_DIR at the same time
+    _json_save(name, data, directory=directory)
 
 
 atexit.register(flush)
+
+
+# what the decks and the library save per track (anything else is dropped)
+TRACK_FIELDS = {
+    "bpm", "offset", "key", "length_s", "cues", "cue",
+    "grid_v",  # 2: offset is the first downbeat (song structure)
+    "auto_cues",  # 1: section cues were placed once; never again
+    "an_v", "an_err", "lufs", "energy", "sections", "key_changes", "wave",  # library analysis (analysis.js libraryRecord)
+}
 
 
 def track_data(path: str) -> dict:
@@ -454,7 +555,7 @@ def track_data(path: str) -> dict:
 
 def save_track_data(path: str, update: dict) -> dict:
     global _db_timer
-    allowed = {"bpm", "offset", "key", "length_s", "cues", "cue"}
+    allowed = TRACK_FIELDS
     with _lock:
         data = _track_db()
         cur = data.get(path, {})

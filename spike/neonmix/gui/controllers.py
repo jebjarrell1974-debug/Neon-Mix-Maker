@@ -42,6 +42,8 @@ DECK_ACTIONS = {
     "volume", "stem_vocals", "stem_drums", "stem_bass", "stem_melody", "gain", "eq_high", "eq_mid", "eq_low", "filter",
     "rate", "jog", "touch", "key_shift",
     *(f"hotcue_{i}" for i in range(1, 9)), *(f"hotcue_{i}_clear" for i in range(1, 9)),
+    "phrase_sync", "section_next", "section_prev", "loop_section", "loop_phrase", "edit_clear",
+    *(f"section_{i}" for i in range(1, 9)), *(f"section_loop_{i}" for i in range(1, 9)),
 }
 GLOBAL_ACTIONS = {"crossfader", "master_gain", "head_mix", "head_gain", "fx1_mix", "fx1_meta", "fx2_mix", "fx2_meta",
                   "fx1_type", "fx2_type",

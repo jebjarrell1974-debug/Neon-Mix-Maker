@@ -190,7 +190,10 @@
   //  outAt  where to start mixing out (a phrase boundary at the outro)
   //  introBars / outroBars  how long the beat-light intro and outro are
   //  bars   a transition length that fits both (8, 16 or 32)
-  // a = { bpm, offset, duration, pps, amp, low } (amp/low: Float32Arrays per bin)
+  // a = { bpm, offset, duration, pps, amp, low, structure? } (amp/low: Float32Arrays per bin)
+  // With the song structure (structure.js), bars count from its downbeat,
+  // phrases follow its phrase grid, and the intro and outro are its own
+  // INTRO and OUTRO sections, so transitions start and land on real phrases.
   function barEnergy(arr, pps, offset, barSec, nBars) {
     const out = new Float32Array(Math.max(0, nBars));
     for (let k = 0; k < nBars; k++) {
@@ -217,7 +220,8 @@
       const secs = (bars * 4 * 60) / (a.bpm || 120);
       return { inAt: 0, outAt: Math.max(0, dur - secs - 1), introBars: 0, outroBars: 0, bars, barSec: 240 / (a.bpm || 120) };
     }
-    const barSec = 240 / a.bpm, off = a.offset || 0;
+    const st = a.structure && a.structure.sections && a.structure.sections.length && Math.abs(a.structure.barSec - 240 / a.bpm) < 1e-3 ? a.structure : null;
+    const barSec = 240 / a.bpm, off = st ? st.downbeat : a.offset || 0;
     const nBars = Math.floor((dur - off) / barSec);
     const amp = barEnergy(a.amp, a.pps, off, barSec, nBars), low = barEnergy(a.low, a.pps, off, barSec, nBars);
     const mAmp = median(amp), mLow = median(low);
@@ -227,19 +231,25 @@
     // intro: from there until the bass comes in
     let bassIn = inK;
     while (bassIn < nBars && low[bassIn] < 0.6 * mLow) bassIn++;
-    const introBars = Math.min(64, bassIn - inK);
+    let introBars = Math.min(64, bassIn - inK);
+    if (st && st.sections[0].type === "intro") introBars = Math.min(64, Math.max(0, st.sections[0].bars - inK));
     // outro: after the last bar with full bass; last bar with sound
     let lastBass = nBars - 1;
     while (lastBass > inK && low[lastBass] < 0.6 * mLow) lastBass--;
     let endK = nBars;
     while (endK > lastBass + 1 && amp[endK - 1] < 0.15 * mAmp) endK--;
-    const outroStart = lastBass + 1;
+    let outroStart = lastBass + 1;
+    if (st) {
+      const last = st.sections[st.sections.length - 1];
+      if (last.type === "outro" && last.bar > inK + 8) outroStart = Math.min(endK, last.bar);
+    }
     const outroBars = Math.max(0, endK - outroStart);
     // transition length: what the outro and the next intro allow
     let bars = wantBars || fitBars(Math.max(outroBars, 8));
     // mix out on a phrase (8 bars, counted from the first bar with sound)
     // at or just before the outro, leaving room for the transition
-    let outK = inK + Math.floor((outroStart - inK) / 8) * 8;
+    const ph = st ? ((st.phraseBar % 8) + 8) % 8 : inK;
+    let outK = ph + Math.floor((outroStart - ph) / 8) * 8;
     if (outroStart - outK > 4) outK += 8; // outro starts late in a phrase: wait for the next one
     if (outK > outroStart) outK -= 8;
     if (outK + bars > endK) outK = endK - bars;
@@ -498,11 +508,12 @@
 
     pointsFor(d) {
       if (!d.path || !d.v.loaded) return null;
-      const key = `${d.path}|${d.v.file_bpm}|${d.offset}|${this.bars}`;
+      const st = d.structure && d.structure.sections && d.structure.sections.length ? d.structure : null;
+      const key = `${d.path}|${d.v.file_bpm}|${d.offset}|${this.bars}|${st ? st.source + st.sections.length + st.downbeat : "-"}`;
       if (!this.points.has(key)) {
         if (this.points.size > 200) this.points.clear(); // grid edits make new keys; don't grow all night
         const pk = d.peaks || {};
-        this.points.set(key, mixPoints({ bpm: d.v.file_bpm, offset: d.offset, duration: d.v.duration, pps: pk.pps, amp: pk.amp, low: pk.low }, this.bars || 0));
+        this.points.set(key, mixPoints({ bpm: d.v.file_bpm, offset: d.offset, duration: d.v.duration, pps: pk.pps, amp: pk.amp, low: pk.low, structure: st }, this.bars || 0));
       }
       return this.points.get(key);
     }
