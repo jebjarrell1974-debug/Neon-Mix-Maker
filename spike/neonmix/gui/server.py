@@ -32,7 +32,7 @@ from typing import Any
 from urllib.parse import parse_qs, parse_qsl, urlencode, urlparse
 
 from ..decks import DeckTools, SafetyError
-from . import audio_devices, controllers, files, recorder, stems, structure_ai
+from . import audio_devices, controllers, files, osinfo, recorder, stems, structure_ai
 from ..link import DECKS, LinkError, PageLink
 
 STATIC = Path(__file__).with_name("static")
@@ -176,8 +176,9 @@ class App:
             except Exception as exc:  # keep the set alive whatever happens
                 msg = str(exc)
                 if "api_key" in msg.lower() or "authentication" in msg.lower():
-                    self.say("system", "No Claude API key yet. Quit, run `export ANTHROPIC_API_KEY=...`, "
-                             "and start neonmix-gui again. Every manual control works without it.")
+                    self.say("system", "No Claude API key yet. Quit, run `export ANTHROPIC_API_KEY=...` (or, if you start "
+                             "NEON from the Mac app, put that line in ~/.config/neonmixmaker/env) and start "
+                             "NEON again. Every manual control works without it.")
                 else:
                     self.say("system", f"Couldn't reach Claude: {msg[:300]}")
             finally:
@@ -306,7 +307,8 @@ def make_handler(app: App):
                 if url.path == "/api/controllers":
                     return self._json({"profiles": controllers.list_profiles()})
                 if url.path == "/api/audio/cards":
-                    return self._json({"cards": audio_devices.list_cards(), "outputs": audio_devices.list_outputs()})
+                    return self._json({"cards": audio_devices.list_cards(), "outputs": audio_devices.list_outputs(),
+                                       "note": audio_devices.note()})
                 if url.path == "/api/fs/roots":
                     return self._json({"roots": files.roots(), "libraries": files.libraries()})
                 if url.path == "/api/fs":
@@ -576,15 +578,16 @@ def _deck(deck: Any) -> int:
 
 def open_window(url: str, kiosk: bool) -> None:
     """A browser window with no tabs or address bar, where Chromium-family browsers allow it."""
-    for name in ("chromium", "google-chrome-stable", "google-chrome", "brave", "brave-browser"):
-        exe = shutil.which(name)
-        if exe:
-            args = [exe, f"--app={url}", "--class=NeonMixMaker", "--disable-pinch", "--overscroll-history-navigation=0",
-                    "--autoplay-policy=no-user-gesture-required", *KEEP_RUNNING_FLAGS]
-            if kiosk:
-                args.append("--kiosk")
-            subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-            return
+    exe = osinfo.find_browser()
+    if exe:
+        args = [exe, f"--app={url}", "--disable-pinch", "--overscroll-history-navigation=0",
+                "--autoplay-policy=no-user-gesture-required", *KEEP_RUNNING_FLAGS]
+        if not osinfo.is_mac():
+            args.insert(2, "--class=NeonMixMaker")  # the window class Hyprland/X11 rules match on
+        if kiosk:
+            args.append("--kiosk")
+        subprocess.Popen(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        return
     webbrowser.open(url)
 
 

@@ -279,7 +279,7 @@
     const r = await fetch("/api/audio/cards").then((x) => x.json()).catch(() => ({ error: "couldn't ask the system" }));
     if (r.error) { box.innerHTML = `<div class="dim">${esc(r.error)}</div>`; return; }
     box.innerHTML = r.cards.map((c) => `<div class="card-row"><b>${esc(c.description)}</b><span class="dim">${esc(c.active)}</span>` +
-      (c.multi ? `<button class="hud sm" data-card="${esc(c.name)}">MAKE 4-OUTPUT</button>` : "") + `</div>`).join("") || `<div class="dim">no sound cards found</div>`;
+      (c.multi ? `<button class="hud sm" data-card="${esc(c.name)}">MAKE 4-OUTPUT</button>` : "") + `</div>`).join("") || `<div class="dim">${esc(r.note || "no sound cards found")}</div>`;
     box.querySelectorAll("[data-card]").forEach((b) => b.onclick = async () => {
       const x = await app().post("/api/audio/cards", { card: b.dataset.card, profile: "auto" });
       status(x.ok ? `Switched to ${x.profile}. Pick the device above, then the controller mode.` : x.error);

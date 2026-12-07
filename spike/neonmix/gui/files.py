@@ -17,6 +17,8 @@ import threading
 import time
 from pathlib import Path
 
+from . import osinfo
+
 AUDIO_EXT = {".mp3", ".flac", ".wav", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".aif", ".aiff", ".webm"}
 MAX_SCAN = 5000
 CONFIG_DIR = Path(os.environ.get("NEON_CONFIG_DIR", Path.home() / ".config" / "neonmixmaker"))
@@ -77,6 +79,17 @@ def roots() -> list[dict]:
         out.append({"name": "~/Music", "path": str(home / "Music")})
     out.append({"name": "/ (root)", "path": "/"})
     seen = set()
+    if osinfo.is_mac():
+        # External drives, SD cards and network shares mount under /Volumes. The
+        # startup disk is there too, as a link back to /, so skip links.
+        try:
+            vols = sorted(os.scandir("/Volumes"), key=lambda e: e.name.lower())
+        except OSError:
+            vols = []
+        for e in vols:
+            if not e.name.startswith(".") and not e.is_symlink() and e.is_dir():
+                out.append({"name": e.path, "path": e.path, "mount": True})
+        return out
     try:
         mounts = Path("/proc/mounts").read_text().splitlines()
     except OSError:

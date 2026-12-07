@@ -142,6 +142,7 @@ def test_controller_routes(served):
 
 
 def test_sound_cards(monkeypatch):
+    monkeypatch.setattr(audio_devices.osinfo, "is_mac", lambda: False)
     cards = [{"name": "alsa_card.usb-Pioneer_DDJ-400", "active_profile": "output:analog-stereo",
               "properties": {"device.description": "DDJ-400"},
               "profiles": {"off": {}, "output:analog-stereo": {"description": "Analog Stereo Output", "available": True},

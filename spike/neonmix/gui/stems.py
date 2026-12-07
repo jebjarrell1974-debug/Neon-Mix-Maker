@@ -27,6 +27,8 @@ import time
 from collections import deque
 from pathlib import Path
 
+from . import osinfo
+
 STEMS = ("vocals", "drums", "bass", "other")  # "other" is shown as MELODY
 CACHE = Path(os.environ.get("NEON_STEMS_DIR", Path.home() / ".cache" / "neonmixmaker" / "stems"))
 DEFAULT_CMD = f"{shlex.quote(sys.executable)} -m demucs -n htdemucs -o {{out}} {{track}}"
@@ -35,7 +37,16 @@ DEFAULT_CMD = f"{shlex.quote(sys.executable)} -m demucs -n htdemucs -o {{out}} {
 def _low_priority(args: list[str]) -> list[str]:
     """Run the separator at the lowest priority there is: SCHED_IDLE (it only
     gets the CPU when nothing else wants it, so the audio is never starved),
-    nice 19, and idle disk priority. Each wrapper only if it's installed."""
+    nice 19, and idle disk priority. Each wrapper only if it's installed.
+
+    macOS has no chrt or ionice; `taskpolicy -b` puts the job in the background
+    QoS class instead (low CPU and disk priority, efficiency cores on Apple Silicon)."""
+    if osinfo.is_mac():
+        if shutil.which("taskpolicy"):
+            args = ["taskpolicy", "-b", *args]
+        if shutil.which("nice"):
+            args = ["nice", "-n", "19", *args]
+        return args
     if shutil.which("ionice"):
         args = ["ionice", "-c3", *args]
     if shutil.which("chrt"):
@@ -48,6 +59,9 @@ def _low_priority(args: list[str]) -> list[str]:
 def _separator_env() -> dict:
     """Leave two cores free for the audio and the screen."""
     env = dict(os.environ)
+    # On Apple Silicon a few ops Demucs uses aren't on the GPU (MPS) yet; let
+    # PyTorch run those on the CPU instead of failing.
+    env.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")
     n = str(max(1, (os.cpu_count() or 4) - 2))
     for k in ("OMP_NUM_THREADS", "MKL_NUM_THREADS", "OPENBLAS_NUM_THREADS", "TORCH_NUM_THREADS"):
         env.setdefault(k, n)
@@ -74,6 +88,38 @@ def stem_files(path: str) -> dict[str, Path] | None:
     return files if all(f.is_file() for f in files.values()) else None
 
 
+_DEVICE: str | None = None
+
+
+def device() -> str:
+    """Where Demucs runs: an NVIDIA GPU (cuda), Apple Silicon's GPU (mps), or the
+    CPU. NEON_STEMS_DEVICE overrides."""
+    global _DEVICE
+    forced = os.environ.get("NEON_STEMS_DEVICE")
+    if forced:
+        return forced
+    if _DEVICE is None:
+        try:
+            import torch
+
+            if torch.cuda.is_available():
+                _DEVICE = "cuda"
+            elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
+                _DEVICE = "mps"
+            else:
+                _DEVICE = "cpu"
+        except Exception:
+            _DEVICE = "cpu"
+    return _DEVICE
+
+
+DEVICE_NOTE = {
+    "cuda": "Demucs on the GPU",
+    "mps": "Demucs on the Apple Silicon GPU",
+    "cpu": "Demucs on the CPU (slow; a GPU makes it several times faster)",
+}
+
+
 def available() -> tuple[bool, str]:
     """Whether a separator can run here, and a note for the DJ."""
     if os.environ.get("NEON_STEMS_CMD"):
@@ -82,13 +128,7 @@ def available() -> tuple[bool, str]:
         import demucs  # noqa: F401
     except ImportError:
         return False, "Stem separation isn't installed yet (pip install demucs)."
-    try:
-        import torch
-
-        gpu = torch.cuda.is_available()
-    except Exception:
-        gpu = False
-    return True, "Demucs on the GPU" if gpu else "Demucs on the CPU (slow; a GPU makes it several times faster)"
+    return True, DEVICE_NOTE.get(device(), f"Demucs on {device()}")
 
 
 class StemWorker:
@@ -214,14 +254,12 @@ class StemWorker:
         except Exception:
             return False
 
-    def _run_command(self, path: str) -> None:
-        """Runs the separator into a temp folder, then moves the four stems into the cache."""
-        final = stem_dir(path)
-        work = final.with_name(final.name + ".work")
-        shutil.rmtree(work, ignore_errors=True)
-        work.mkdir(parents=True, exist_ok=True)
-        cmd = os.environ.get("NEON_STEMS_CMD", DEFAULT_CMD)
-        args = [a.replace("{out}", str(work)).replace("{track}", path) for a in shlex.split(cmd)]
+    @staticmethod
+    def _args(custom: str | None, dev: str | None, work: Path, path: str) -> list[str]:
+        cmd = custom or DEFAULT_CMD + (f" -d {dev}" if dev else "")
+        return [a.replace("{out}", str(work)).replace("{track}", path) for a in shlex.split(cmd)]
+
+    def _spawn(self, args: list[str]) -> tuple[int, str, str]:
         proc = self._proc = subprocess.Popen(_low_priority(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                              text=True, env=_separator_env())
         try:
@@ -232,7 +270,26 @@ class StemWorker:
             err = "separator took over 30 minutes"
         finally:
             self._proc = None
-        if proc.returncode != 0:
+        return proc.returncode, out, err
+
+    def _run_command(self, path: str) -> None:
+        """Runs the separator into a temp folder, then moves the four stems into the cache."""
+        final = stem_dir(path)
+        work = final.with_name(final.name + ".work")
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir(parents=True, exist_ok=True)
+        custom = os.environ.get("NEON_STEMS_CMD")
+        dev = None if custom else device()
+        rc, out, err = self._spawn(self._args(custom, dev, work, path))
+        if rc != 0 and dev == "mps" and not self._cancelled:
+            # Apple's GPU backend still misses the odd op on some PyTorch
+            # versions. Run this track on the CPU, and stay there this session.
+            global _DEVICE
+            _DEVICE = "cpu"
+            shutil.rmtree(work, ignore_errors=True)
+            work.mkdir(parents=True, exist_ok=True)
+            rc, out, err = self._spawn(self._args(None, "cpu", work, path))
+        if rc != 0:
             shutil.rmtree(work, ignore_errors=True)
             if self._cancelled:
                 raise RuntimeError("cancelled")

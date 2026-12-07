@@ -241,6 +241,7 @@ def test_history_is_trimmed_at_request_starts():
 
 # ------------------------------------------------------- separator
 def test_separator_runs_low_priority(monkeypatch):
+    monkeypatch.setattr(stems.osinfo, "is_mac", lambda: False)
     monkeypatch.setattr(stems.shutil, "which", lambda name: "/usr/bin/" + name)
     args = stems._low_priority(["demucs", "x"])
     assert args[:3] == ["nice", "-n", "19"]

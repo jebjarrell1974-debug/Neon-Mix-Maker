@@ -4,7 +4,7 @@ An AI-first DJ app: you tell it what you want (by voice, typing, or a controller
 button) and it loads, beatmatches, mixes and builds sets, while you can always
 take over on the controller.
 
-- Platform: Linux first (Arch with Omarchy), macOS and Windows later.
+- Platforms: Linux (Arch with Omarchy is the main target) and macOS, from the same code. Windows later. macOS steps are in [`spike/README.md`](spike/README.md#run-it-on-macos).
 
 ## Layout
 
